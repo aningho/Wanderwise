@@ -1,0 +1,149 @@
+"use client";
+
+import { ArrowLeftRight, CalendarDays, MapPin, Route } from "lucide-react";
+
+import { TRAVEL_TYPES } from "@/lib/constants";
+import { addDays, daysBetween, parseDateOnly } from "@/lib/dates";
+import { cn } from "@/lib/utils";
+import { usePlannerStore } from "@/store/planner";
+import { ChipGroup, InlineWarning, SectionCard, TextInput } from "@/components/ui/FormControls";
+
+export function TripBasicsCard() {
+  const request = usePlannerStore((state) => state.request);
+  const setField = usePlannerStore((state) => state.setField);
+
+  const dateOrderInvalid =
+    Boolean(request.startDate && request.endDate) &&
+    Boolean(parseDateOnly(request.startDate)) &&
+    Boolean(parseDateOnly(request.endDate)) &&
+    (request.endDate as string) < (request.startDate as string);
+
+  function handleStart(value: string) {
+    setField("startDate", value || undefined);
+    if (!value) return;
+    if (request.endDate) {
+      const total = daysBetween(value, request.endDate);
+      if (total) setField("days", total);
+    } else if (request.days) {
+      setField("endDate", addDays(value, request.days - 1));
+    }
+  }
+
+  function handleEnd(value: string) {
+    setField("endDate", value || undefined);
+    if (!value) return;
+    if (request.startDate) {
+      const total = daysBetween(request.startDate, value);
+      if (total) setField("days", total);
+    } else if (request.days) {
+      setField("startDate", addDays(value, -(request.days - 1)));
+    }
+  }
+
+  function handleDays(value: string) {
+    if (value === "") {
+      setField("days", undefined);
+      return;
+    }
+    const next = Math.min(21, Math.max(1, Number(value) || 1));
+    setField("days", next);
+    if (request.startDate) {
+      setField("endDate", addDays(request.startDate, next - 1));
+    } else if (request.endDate) {
+      setField("startDate", addDays(request.endDate, -(next - 1)));
+    }
+  }
+
+  function swapPlaces() {
+    setField("from", request.to ?? "");
+    setField("to", request.from ?? "");
+  }
+
+  return (
+    <SectionCard
+      icon={Route}
+      title="Trip Basics"
+      subtitle="Tell us the basics of your trip"
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <TextInput
+          label="From"
+          icon={MapPin}
+          placeholder="Starting city"
+          value={request.from}
+          onValueChange={(value) => setField("from", value)}
+          clearable
+          maxLength={120}
+          autoComplete="address-level2"
+          className="min-w-0 flex-1"
+        />
+        <button
+          type="button"
+          onClick={swapPlaces}
+          aria-label="Swap starting point and destination"
+          className="grid h-9 w-9 shrink-0 place-items-center self-end rounded-full border border-white/70 bg-white/60 text-accent transition hover:bg-white hover:shadow-sm sm:mb-0.5 dark:border-white/10 dark:bg-white/10"
+        >
+          <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <TextInput
+          label="To"
+          icon={MapPin}
+          placeholder="(Optional) we'll suggest!"
+          value={request.to}
+          onValueChange={(value) => setField("to", value)}
+          clearable
+          maxLength={120}
+          className="min-w-0 flex-1"
+        />
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <TextInput
+          label="Start date"
+          icon={CalendarDays}
+          type="date"
+          value={request.startDate}
+          onValueChange={handleStart}
+        />
+        <TextInput
+          label="End date"
+          icon={CalendarDays}
+          type="date"
+          value={request.endDate}
+          onValueChange={handleEnd}
+        />
+        <TextInput
+          label="No. of days"
+          type="number"
+          min={1}
+          max={21}
+          placeholder="e.g. 5"
+          value={request.days ?? ""}
+          onValueChange={handleDays}
+          className="col-span-2"
+        />
+      </div>
+      <p className="text-[10px] leading-relaxed text-muted">
+        Give us two of the three and we&apos;ll fill in the third.
+      </p>
+
+      {dateOrderInvalid ? (
+        <InlineWarning>
+          Your end date is before the start date. We&apos;ll still save the form, but please
+          check it before generating.
+        </InlineWarning>
+      ) : null}
+
+      <ChipGroup
+        label="Travel Type"
+        options={TRAVEL_TYPES.map((value) => ({ value }))}
+        selected={request.travelType ? [request.travelType] : []}
+        onToggle={(value) => setField("travelType", value as (typeof TRAVEL_TYPES)[number])}
+      />
+
+      <div className={cn("text-[10px] leading-relaxed text-muted")}>
+        Not sure yet? Leave the destination blank and we&apos;ll suggest three options first.
+      </div>
+    </SectionCard>
+  );
+}
