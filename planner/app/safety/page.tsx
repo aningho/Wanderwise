@@ -123,7 +123,7 @@ export default function SafetyPage() {
             href={`tel:${item.number}`}
             className="glass-soft flex items-center gap-3 p-3.5 transition hover:border-accent/40"
           >
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-ink  ">
               <Phone className="h-4 w-4" aria-hidden="true" />
             </span>
             <span>
@@ -170,7 +170,7 @@ export default function SafetyPage() {
               />
             </div>
             {dateWarning ? (
-              <p role="status" className="rounded-xl bg-amber-50/80 p-2.5 text-[10px] leading-relaxed text-amber-800 dark:bg-amber-400/10 dark:text-amber-200">
+              <p role="status" className="rounded-xl bg-accent-soft p-2.5 text-[10px] leading-relaxed text-ink  ">
                 {dateWarning}
               </p>
             ) : null}
@@ -193,12 +193,12 @@ export default function SafetyPage() {
           </form>
 
           {error ? (
-            <p role="alert" className="mt-3 rounded-xl bg-rose-50/80 p-2.5 text-[11px] leading-relaxed text-rose-800 dark:bg-rose-400/10 dark:text-rose-200">
+            <p role="alert" className="mt-3 rounded-xl bg-accent-soft p-2.5 text-[11px] leading-relaxed text-ink  ">
               {error}
             </p>
           ) : null}
 
-          <p className="mt-4 rounded-xl bg-white/45 p-2.5 text-[10px] leading-relaxed text-muted dark:bg-white/[0.04]">
+          <p className="mt-4 rounded-xl bg-white/45 p-2.5 text-[10px] leading-relaxed text-muted ">
             Safety information is guidance, not a guarantee. In an emergency, call the local
             emergency number immediately.
           </p>
@@ -238,13 +238,13 @@ export default function SafetyPage() {
               </p>
             </div>
             {response.mock ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-200">
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-ink  ">
                 Sample data · mock mode
               </span>
             ) : null}
           </div>
 
-          <p className="mt-3 rounded-2xl bg-accent-soft/50 p-3 text-xs leading-relaxed text-ink dark:bg-accent/10">
+          <p className="mt-3 rounded-2xl bg-accent-soft/50 p-3 text-xs leading-relaxed text-ink ">
             {report.overview}
           </p>
 
@@ -273,7 +273,7 @@ export default function SafetyPage() {
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+            <div className="rounded-2xl bg-white/45 p-3 ">
               <h3 className="flex items-center gap-1.5 text-xs font-bold text-ink">
                 <Phone className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 Emergency numbers
@@ -289,7 +289,7 @@ export default function SafetyPage() {
                 ))}
               </div>
             </div>
-            <div className="rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+            <div className="rounded-2xl bg-white/45 p-3 ">
               <h3 className="text-xs font-bold text-ink">Last updated</h3>
               <p className="mt-1 text-[11px] text-muted">{formatDate(report.lastUpdated)}</p>
               <div className="mt-2">

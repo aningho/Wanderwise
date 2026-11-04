@@ -31,27 +31,27 @@ const typeMeta: Record<
   attraction: {
     label: "Attraction",
     icon: MapPin,
-    className: "bg-violet-100 text-violet-700 dark:bg-violet-400/15 dark:text-violet-300",
+    className: "bg-accent-soft text-ink  ",
   },
   food: {
     label: "Food",
     icon: Utensils,
-    className: "bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300",
+    className: "bg-accent-soft text-ink  ",
   },
   stay: {
     label: "Stay",
     icon: BedDouble,
-    className: "bg-sky-100 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300",
+    className: "bg-accent-soft text-ink  ",
   },
   transport: {
     label: "Transport",
     icon: Bus,
-    className: "bg-cyan-100 text-cyan-700 dark:bg-cyan-400/15 dark:text-cyan-300",
+    className: "bg-accent-soft text-ink  ",
   },
   rest: {
     label: "Rest",
     icon: Coffee,
-    className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300",
+    className: "bg-accent-soft text-ink  ",
   },
 };
 
@@ -100,15 +100,15 @@ function ItemRow({
     <li
       id={`item-${item.id}`}
       className={cn(
-        "relative rounded-2xl border border-white/55 bg-white/40 p-3 transition dark:border-white/10 dark:bg-white/[0.04]",
-        changed && "border-accent/40 bg-accent-soft/40 ring-2 ring-accent/20 dark:bg-accent/10",
+        "relative rounded-2xl border border-border bg-white/40 p-3 transition  ",
+        changed && "border-accent/40 bg-accent-soft/40 ring-2 ring-accent/20 ",
       )}
     >
       <div className="flex gap-3">
         <div className="w-[68px] shrink-0 text-right">
           <p className="text-[11px] font-bold tabular-nums text-ink">{item.startTime}</p>
           <p className="text-[10px] tabular-nums text-muted">{item.endTime}</p>
-          <span className="mt-1 inline-block rounded-full bg-white/60 px-1.5 py-0.5 text-[9px] font-semibold text-muted dark:bg-white/10">
+          <span className="mt-1 inline-block rounded-full bg-white/60 px-1.5 py-0.5 text-[9px] font-semibold text-muted ">
             Day {dayNumber}
           </span>
         </div>
@@ -136,7 +136,7 @@ function ItemRow({
                 onClick={openEditor}
                 aria-label={`Edit ${item.place}`}
                 aria-expanded={editing}
-                className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-accent dark:hover:bg-white/10"
+                className="grid h-7 w-7 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-accent "
               >
                 {editing ? <X className="h-3.5 w-3.5" aria-hidden="true" /> : <Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
               </button>
@@ -145,7 +145,7 @@ function ItemRow({
 
           {item.tip ? (
             <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-              <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
+              <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-ink" aria-hidden="true" />
               {item.tip}
             </p>
           ) : null}
@@ -166,7 +166,7 @@ function ItemRow({
           ) : null}
 
           {editing ? (
-            <div className="mt-3 rounded-xl border border-accent/20 bg-white/60 p-3 dark:border-accent/20 dark:bg-white/[0.06]">
+            <div className="mt-3 rounded-xl border border-accent/20 bg-white/60 p-3  ">
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-[10px] font-semibold text-muted">
                   Start time
@@ -174,7 +174,7 @@ function ItemRow({
                     type="time"
                     value={start}
                     onChange={(event) => setStart(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/70 bg-white/80 px-2 py-1.5 text-xs text-ink outline-none focus:border-accent dark:border-white/10 dark:bg-white/10"
+                    className="mt-1 w-full rounded-lg border border-border bg-white/80 px-2 py-1.5 text-xs text-ink outline-none focus:border-accent  "
                   />
                 </label>
                 <label className="text-[10px] font-semibold text-muted">
@@ -183,7 +183,7 @@ function ItemRow({
                     type="time"
                     value={end}
                     onChange={(event) => setEnd(event.target.value)}
-                    className="mt-1 w-full rounded-lg border border-white/70 bg-white/80 px-2 py-1.5 text-xs text-ink outline-none focus:border-accent dark:border-white/10 dark:bg-white/10"
+                    className="mt-1 w-full rounded-lg border border-border bg-white/80 px-2 py-1.5 text-xs text-ink outline-none focus:border-accent  "
                   />
                 </label>
               </div>
@@ -207,7 +207,7 @@ function ItemRow({
                     onRemove();
                     setEditing(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-50/80 px-3 py-1.5 text-[10px] font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-300"
+                  className="inline-flex items-center gap-1 rounded-xl border border-border bg-accent-soft px-3 py-1.5 text-[10px] font-semibold text-ink transition hover:bg-accent-soft   "
                 >
                   <Trash2 className="h-3 w-3" aria-hidden="true" />
                   Remove
@@ -215,7 +215,7 @@ function ItemRow({
               </div>
 
               {item.alternatives.length ? (
-                <div className="mt-3 border-t border-white/60 pt-2 dark:border-white/10">
+                <div className="mt-3 border-t border-border pt-2 ">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     Swap for an alternative
                   </p>
@@ -228,7 +228,7 @@ function ItemRow({
                           onSwap(index);
                           setEditing(false);
                         }}
-                        className="rounded-lg border border-white/70 bg-white/60 px-2.5 py-1.5 text-left text-[11px] text-ink transition hover:border-accent/40 hover:bg-white dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                        className="rounded-lg border border-border bg-white/60 px-2.5 py-1.5 text-left text-[11px] text-ink transition hover:border-accent/40 hover:bg-white   "
                       >
                         <span className="font-semibold">{alternative.place}</span>
                         <span className="block text-[10px] text-muted">{alternative.why}</span>
@@ -355,7 +355,7 @@ export function DaySection({
                     "shrink-0 rounded-xl px-3 py-2 text-left text-[11px] font-semibold transition",
                     active
                       ? "bg-accent text-white shadow-md shadow-accent/20"
-                      : "border border-white/60 bg-white/45 text-muted hover:bg-white/70 hover:text-ink dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/10",
+                      : "border border-border bg-white/45 text-muted hover:bg-white/70 hover:text-ink   ",
                   )}
                 >
                   <span className="block">Day {item.day}</span>
@@ -379,7 +379,7 @@ export function DaySection({
                   <h3 className="text-base font-bold text-ink">{day.title}</h3>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted">{day.summary}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/50 px-2 py-1 text-[10px] text-muted dark:bg-white/10">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/50 px-2 py-1 text-[10px] text-muted ">
                   <Clock className="h-3 w-3" aria-hidden="true" />
                   {day.items.length} stops
                 </span>
@@ -400,7 +400,7 @@ export function DaySection({
               </ol>
 
               {!day.items.length ? (
-                <p className="mt-3 rounded-xl bg-white/45 p-3 text-xs text-muted dark:bg-white/[0.04]">
+                <p className="mt-3 rounded-xl bg-white/45 p-3 text-xs text-muted ">
                   This day no longer has stops. Regenerate the plan or use a What-if to rebuild it.
                 </p>
               ) : null}

@@ -43,7 +43,7 @@ export default function AboutPage() {
           {
             icon: LockKeyhole,
             title: "Privacy by default",
-            text: "Saved trips live in your browser. We never ask for a passport number, exact date of birth, sex or marital status.",
+            text: "Guests keep trips on this device; signed-in users save them to their account behind row-level security. We never ask for a passport number, exact date of birth, sex or marital status.",
           },
           {
             icon: HeartHandshake,

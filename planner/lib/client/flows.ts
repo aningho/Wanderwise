@@ -1,9 +1,6 @@
 import { runDiscover, runPlan, surpriseRequest } from "@/lib/client/api";
-import {
-  clearSurpriseExcludes,
-  saveDiscoveryHandoff,
-  saveNewTrip,
-} from "@/lib/storage";
+import { clearSurpriseExcludes, saveDiscoveryHandoff } from "@/lib/storage";
+import { saveTrip } from "@/lib/trips";
 import type { DiscoverResult } from "@/lib/schemas/plan";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
@@ -22,7 +19,7 @@ export async function generatePlanAndSave(
   signal?: AbortSignal,
 ): Promise<{ id: string; mock: boolean }> {
   const response = await runPlan(request, destination, request.budgetStyle, signal);
-  saveNewTrip(response.plan, request, response.mock);
+  await saveTrip({ plan: response.plan, request, mock: response.mock });
   return { id: response.plan.id, mock: response.mock };
 }
 
@@ -47,6 +44,6 @@ export async function surpriseFlow(
     minimal.budgetStyle,
     options.signal,
   );
-  saveNewTrip(planResponse.plan, minimal, planResponse.mock);
+  await saveTrip({ plan: planResponse.plan, request: minimal, mock: planResponse.mock });
   return { id: planResponse.plan.id, destination: chosen.name, mock: planResponse.mock };
 }

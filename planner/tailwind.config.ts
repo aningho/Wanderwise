@@ -1,19 +1,24 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  darkMode: "class",
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        ink: "rgb(var(--ink) / <alpha-value>)",
-        muted: "rgb(var(--muted) / <alpha-value>)",
+        ink: "rgb(var(--text) / <alpha-value>)",
+        muted: "rgb(var(--text-muted) / <alpha-value>)",
+        primary: {
+          DEFAULT: "rgb(var(--primary) / <alpha-value>)",
+          hover: "rgb(var(--primary-hover) / <alpha-value>)",
+          foreground: "rgb(var(--primary-foreground) / <alpha-value>)",
+        },
         accent: {
-          DEFAULT: "rgb(var(--accent) / <alpha-value>)",
-          strong: "rgb(var(--accent-strong) / <alpha-value>)",
+          DEFAULT: "rgb(var(--primary) / <alpha-value>)",
+          strong: "rgb(var(--primary-hover) / <alpha-value>)",
           soft: "rgb(var(--accent-soft) / <alpha-value>)",
         },
         surface: "rgb(var(--surface) / <alpha-value>)",
+        border: "rgb(var(--border) / <alpha-value>)",
       },
       fontFamily: {
         sans: ["var(--font-jakarta)", "system-ui", "sans-serif"],
@@ -23,8 +28,8 @@ const config: Config = {
         glass: "24px",
       },
       boxShadow: {
-        glass: "0 24px 70px -28px rgba(79, 70, 229, 0.35)",
-        soft: "0 8px 30px -14px rgba(15, 27, 76, 0.18)",
+        glass: "0 24px 70px -28px rgba(0, 0, 0, 0.18)",
+        soft: "0 8px 30px -14px rgba(0, 0, 0, 0.10)",
       },
       keyframes: {
         float: {

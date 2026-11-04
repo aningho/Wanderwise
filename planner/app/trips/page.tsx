@@ -1,19 +1,21 @@
-"use client";
+import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import dynamic from "next/dynamic";
+import { TripsPageClient } from "@/components/trips/TripsPageClient";
+import { createClient } from "@/lib/supabase/server";
+import { APP_NAME } from "@/lib/appName";
 
-const TripsPageClient = dynamic(
-  () => import("@/components/trips/TripsPageClient").then((mod) => mod.TripsPageClient),
-  {
-    ssr: false,
-    loading: () => (
-      <main className="mx-auto max-w-5xl px-4 py-16">
-        <div className="glass h-64 animate-pulse" aria-label="Loading saved trips" />
-      </main>
-    ),
-  },
-);
+export const metadata: Metadata = {
+  title: `My Trips — ${APP_NAME}`,
+};
 
-export default function TripsPage() {
+export default async function TripsPage() {
+  const supabase = await createClient();
+
+  if (supabase) {
+    const { data } = await supabase.auth.getClaims();
+    if (!data?.claims) redirect("/login?next=/trips");
+  }
+
   return <TripsPageClient />;
 }

@@ -97,7 +97,7 @@ export function PeopleBudgetCard() {
         <div
           role="group"
           aria-label="Budget basis"
-          className="inline-flex w-full rounded-xl border border-white/70 bg-white/55 p-1 dark:border-white/10 dark:bg-white/10"
+          className="inline-flex w-full rounded-xl border border-border bg-white/55 p-1  "
         >
           {(
             [
@@ -146,7 +146,7 @@ export function PeopleBudgetCard() {
         onToggle={(value) => toggleArray("localTransport", value)}
       />
 
-      <div className="flex items-center gap-2 rounded-xl bg-white/40 px-3 py-2 text-[11px] text-muted dark:bg-white/[0.04]">
+      <div className="mt-auto flex items-center gap-2 rounded-xl bg-white/40 px-3 py-2 text-[11px] text-muted">
         <Wallet className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
         No preference is fine. We&apos;ll use the most sensible option for the route.
       </div>

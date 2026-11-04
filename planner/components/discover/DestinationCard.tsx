@@ -30,7 +30,7 @@ function ScoreRing({ score }: { score: number }) {
           cy="32"
           r={radius}
           fill="none"
-          stroke="rgba(124, 104, 255, 0.16)"
+          stroke="rgba(10, 10, 10, 0.12)"
           strokeWidth="6"
         />
         <circle
@@ -38,7 +38,7 @@ function ScoreRing({ score }: { score: number }) {
           cy="32"
           r={radius}
           fill="none"
-          stroke="rgb(var(--accent))"
+          stroke="rgb(var(--primary))"
           strokeWidth="6"
           strokeLinecap="round"
           strokeDasharray={`${dash} ${circumference}`}
@@ -58,7 +58,7 @@ function BreakdownBar({ label, value }: { label: string; value: number }) {
         <span>{label}</span>
         <span className="tabular-nums">{Math.round(value)}/25</span>
       </div>
-      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/60 dark:bg-white/10">
+      <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/60 ">
         <div
           className="h-full rounded-full bg-accent/80"
           style={{ width: `${Math.min(100, (value / 25) * 100)}%` }}
@@ -114,7 +114,7 @@ export function DestinationCard({
         <ul className="mt-2 space-y-1.5">
           {whySuitsYou.map((reason) => (
             <li key={reason} className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink " aria-hidden="true" />
               {reason}
             </li>
           ))}
@@ -122,7 +122,7 @@ export function DestinationCard({
       </div>
 
       <div className="mt-4 grid gap-2">
-        <div className="rounded-xl bg-white/45 p-3 dark:bg-white/[0.05]">
+        <div className="rounded-xl bg-white/45 p-3 ">
           <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
             <Wallet className="h-3 w-3" aria-hidden="true" />
             Estimated cost
@@ -136,7 +136,7 @@ export function DestinationCard({
         </div>
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-xl bg-white/45 p-3 dark:bg-white/[0.05]">
+          <div className="rounded-xl bg-white/45 p-3 ">
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
               <Clock3 className="h-3 w-3" aria-hidden="true" />
               Travel
@@ -144,7 +144,7 @@ export function DestinationCard({
             <p className="mt-0.5 text-xs font-semibold text-ink">{travel.time}</p>
             <p className="text-[11px] text-muted">Best: {travel.bestMode}</p>
           </div>
-          <div className="rounded-xl bg-white/45 p-3 dark:bg-white/[0.05]">
+          <div className="rounded-xl bg-white/45 p-3 ">
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
               <CloudSun className="h-3 w-3" aria-hidden="true" />
               Weather · {weather.seasonFit}
@@ -157,7 +157,7 @@ export function DestinationCard({
 
       <div className="mt-3 flex flex-wrap gap-1">
         {activities.map((activity) => (
-          <span key={activity} className="rounded-full bg-accent-soft/70 px-2 py-0.5 text-[10px] font-medium text-accent dark:bg-accent/15">
+          <span key={activity} className="rounded-full bg-accent-soft/70 px-2 py-0.5 text-[10px] font-medium text-accent ">
             {activity}
           </span>
         ))}
@@ -182,7 +182,7 @@ export function DestinationCard({
         ))}
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl border border-white/60 p-3 dark:border-white/10">
+      <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-1.5 rounded-xl border border-border p-3 ">
         <BreakdownBar label="Budget fit" value={scoreBreakdown.budget} />
         <BreakdownBar label="Time fit" value={scoreBreakdown.time} />
         <BreakdownBar label="Interest fit" value={scoreBreakdown.interests} />

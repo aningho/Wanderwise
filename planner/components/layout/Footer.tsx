@@ -6,7 +6,7 @@ import { APP_NAME } from "@/lib/appName";
 export function Footer() {
   return (
     <footer className="no-print relative mt-16 px-4 pb-8">
-      <div className="mx-auto max-w-7xl border-t border-white/50 py-8 dark:border-white/10">
+      <div className="mx-auto max-w-7xl border-t border-border py-8 ">
         <div className="grid gap-8 md:grid-cols-[1.4fr_1fr_1fr_1.2fr]">
           <div>
             <div className="flex items-center gap-2">
@@ -43,8 +43,8 @@ export function Footer() {
             <div className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
               <p>
-                We only ask for what we need to create your plan. Saved trips stay in your
-                browser in v1.
+                We only ask for what we need to create your plan. Guest trips stay on this
+                device; sign in to sync them to your account.
               </p>
             </div>
             <p className="mt-3 text-xs">
@@ -54,7 +54,7 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col gap-2 border-t border-white/50 pt-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
+        <div className="mt-8 flex flex-col gap-2 border-t border-border pt-4 text-xs text-muted sm:flex-row sm:items-center sm:justify-between ">
           <p>© {new Date().getFullYear()} {APP_NAME}. Built as a learning project.</p>
           <p className="flex items-center gap-1">
             Made for curious travellers <Heart className="h-3 w-3 text-accent" aria-hidden="true" />

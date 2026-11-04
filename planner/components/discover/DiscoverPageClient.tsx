@@ -16,7 +16,8 @@ import { GENERATION_STEPS } from "@/lib/constants";
 import { runDiscover, runPlan } from "@/lib/client/api";
 import { formatDateTime } from "@/lib/dates";
 import { safeHttpUrl, sourceHost } from "@/lib/format";
-import { saveDiscoveryHandoff, readDiscoveryHandoff, saveNewTrip, type DiscoveryHandoff } from "@/lib/storage";
+import { saveDiscoveryHandoff, readDiscoveryHandoff, type DiscoveryHandoff } from "@/lib/storage";
+import { saveTrip } from "@/lib/trips";
 import type { Recommendation } from "@/lib/schemas/plan";
 import { errorMessage } from "@/lib/utils";
 import { DestinationCard } from "@/components/discover/DestinationCard";
@@ -95,7 +96,7 @@ export function DiscoverPageClient() {
         handoff.request.budgetStyle,
         controller.signal,
       );
-      saveNewTrip(response.plan, handoff.request, response.mock);
+      await saveTrip({ plan: response.plan, request: handoff.request, mock: response.mock });
       router.push(`/plan/${response.plan.id}`);
     } catch (caught) {
       if (controller.signal.aborted) setError("Generation cancelled. Pick a place whenever you are ready.");
@@ -179,7 +180,7 @@ export function DiscoverPageClient() {
           <div className="text-right text-[11px] text-muted">
             <p>Generated {formatDateTime(result.generatedAt)}</p>
             {result.mock ? (
-              <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-200">
+              <span className="mt-1 inline-flex rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-ink  ">
                 Sample data · mock mode
               </span>
             ) : null}
@@ -187,7 +188,7 @@ export function DiscoverPageClient() {
         </div>
 
         {result.assumptions.length ? (
-          <div className="mt-4 rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+          <div className="mt-4 rounded-2xl bg-white/45 p-3 ">
             <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
               What we assumed
             </p>
@@ -206,7 +207,7 @@ export function DiscoverPageClient() {
       {error ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"
+          className="mt-4 flex items-start gap-2 rounded-2xl border border-border bg-accent-soft p-3 text-xs leading-relaxed text-ink   "
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {error}

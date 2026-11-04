@@ -13,8 +13,8 @@ export function UniqueTripBox({ standalone = false }: { standalone?: boolean }) 
     <div
       className={
         standalone
-          ? "glass rounded-[24px] border-accent/20 bg-accent-soft/50 p-5 dark:border-accent/20 dark:bg-accent/10"
-          : "rounded-2xl border border-accent/20 bg-accent-soft/60 p-4 dark:border-accent/20 dark:bg-accent/10"
+          ? "glass flex h-full w-full flex-col border-primary/20 bg-accent-soft/50 p-5"
+          : "rounded-2xl border border-primary/20 bg-accent-soft/60 p-4"
       }
     >
       <div className="flex items-start gap-3">
@@ -35,7 +35,9 @@ export function UniqueTripBox({ standalone = false }: { standalone?: boolean }) 
         maxLength={500}
         value={uniqueTrip}
         onValueChange={(value) => setField("uniqueTrip", value)}
-        className="mt-3"
+        className={standalone ? "mt-3 flex-1" : "mt-3"}
+        grow={standalone}
+        counterPosition={standalone ? "bottom" : "top"}
       />
     </div>
   );

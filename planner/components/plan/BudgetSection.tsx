@@ -1,6 +1,13 @@
 "use client";
 
-import { AlertTriangle, CircleDollarSign, Loader2, Scissors } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CircleDollarSign,
+  Info,
+  Loader2,
+  Scissors,
+} from "lucide-react";
 
 import { applyBudgetStyle, formatINR, type BudgetStyle } from "@/lib/budget";
 import { BUDGET_STYLES } from "@/lib/constants";
@@ -8,7 +15,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
-const COLORS = ["#5b4bff", "#8b7cff", "#38bdf8", "#34d399", "#fbbf24", "#fb7185", "#64748b"];
+const COLORS = ["#0A0A0A", "#27272A", "#52525B", "#71717A", "#A1A1AA", "#D4D4D8", "#E4E4E7"];
 
 type ChartItem = {
   label: string;
@@ -39,7 +46,7 @@ function DonutChart({ items, total }: { items: ChartItem[]; total: number }) {
           cy="60"
           r={radius}
           fill="none"
-          stroke="rgba(124, 104, 255, 0.12)"
+          stroke="rgba(10, 10, 10, 0.12)"
           strokeWidth="14"
         />
         {segments.map((segment) => (
@@ -93,6 +100,9 @@ export function BudgetSection({
     { label: "Emergency reserve", value: reserveGroup, color: COLORS[COLORS.length - 1] },
   ];
 
+  const StatusIcon =
+    budget.status === "over" ? AlertTriangle : budget.status === "within" ? CheckCircle2 : Info;
+
   function changeStyle(style: string) {
     if (style === budget.style) return;
     onPlanChange({
@@ -112,12 +122,13 @@ export function BudgetSection({
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
             budget.status === "over"
-              ? "bg-rose-100 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300"
+              ? "border border-primary bg-white text-ink"
               : budget.status === "within"
-                ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
-                : "bg-white/60 text-muted dark:bg-white/10",
+                ? "bg-accent-soft text-ink"
+                : "bg-white/60 text-muted",
           )}
         >
+          <StatusIcon className="h-3 w-3" aria-hidden="true" />
           {budget.status === "over"
             ? `Over by ${formatINR(budget.overBy?.amount ?? 0)}`
             : budget.status === "within"
@@ -178,7 +189,7 @@ export function BudgetSection({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[440px] text-left text-xs">
               <thead>
-                <tr className="border-b border-white/60 text-[10px] uppercase tracking-wide text-muted dark:border-white/10">
+                <tr className="border-b border-border text-[10px] uppercase tracking-wide text-muted ">
                   <th scope="col" className="py-2 font-semibold">Category</th>
                   <th scope="col" className="py-2 text-right font-semibold">Per person</th>
                   <th scope="col" className="py-2 text-right font-semibold">Group total</th>
@@ -186,7 +197,7 @@ export function BudgetSection({
               </thead>
               <tbody>
                 {budget.lines.map((line) => (
-                  <tr key={line.category} className="border-b border-white/40 last:border-0 dark:border-white/5">
+                  <tr key={line.category} className="border-b border-border last:border-0 ">
                     <th scope="row" className="py-2.5 pr-2 font-medium text-ink">{line.category}</th>
                     <td className="py-2.5 text-right tabular-nums text-ink">
                       <span className="inline-flex items-center gap-1">
@@ -199,7 +210,7 @@ export function BudgetSection({
                     </td>
                   </tr>
                 ))}
-                <tr className="border-b border-white/40 dark:border-white/5">
+                <tr className="border-b border-border ">
                   <th scope="row" className="py-2.5 pr-2 font-medium text-ink">Emergency reserve (10%)</th>
                   <td className="py-2.5 text-right tabular-nums text-ink">
                     <span className="inline-flex items-center gap-1">
@@ -230,8 +241,8 @@ export function BudgetSection({
       </div>
 
       {budget.status === "over" ? (
-        <div className="mt-4 rounded-2xl border border-rose-200/70 bg-rose-50/60 p-3 dark:border-rose-400/20 dark:bg-rose-400/10">
-          <p className="flex items-center gap-2 text-xs font-bold text-rose-800 dark:text-rose-200">
+        <div className="mt-4 rounded-2xl border border-border bg-accent-soft p-3  ">
+          <p className="flex items-center gap-2 text-xs font-bold text-ink ">
             <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
             How to cut costs
           </p>
@@ -250,7 +261,7 @@ export function BudgetSection({
             ))}
           </div>
           {whatIfError ? (
-            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-rose-700 dark:text-rose-300">
+            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-ink ">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
               {whatIfError}
             </p>

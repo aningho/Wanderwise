@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   ArrowRight,
   Bookmark,
   CalendarDays,
+  CheckCircle2,
+  Cloud,
   Copy,
+  HardDrive,
+  Info,
+  Loader2,
   Pencil,
   Plus,
   Save,
@@ -23,41 +29,124 @@ import {
   listTrips,
   renameTrip,
   type SavedTrip,
-} from "@/lib/storage";
-import { cn } from "@/lib/utils";
+} from "@/lib/trips";
+import { cn, errorMessage } from "@/lib/utils";
+import { useAuth } from "@/components/auth/AuthProvider";
+import { Modal } from "@/components/ui/Modal";
+
+function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
+  if (status === "over") return <AlertTriangle className="h-3 w-3" aria-hidden="true" />;
+  if (status === "within") return <CheckCircle2 className="h-3 w-3" aria-hidden="true" />;
+  return <Info className="h-3 w-3" aria-hidden="true" />;
+}
 
 export function TripsPageClient() {
-  const [trips, setTrips] = useState<SavedTrip[]>(() => listTrips());
+  const { user, configured } = useAuth();
+  const [trips, setTrips] = useState<SavedTrip[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SavedTrip | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  function refresh() {
-    setTrips(listTrips());
-  }
+  useEffect(() => {
+    let active = true;
+
+    const load = () => {
+      listTrips()
+        .then((next) => {
+          if (!active) return;
+          setTrips(next);
+          setLoading(false);
+        })
+        .catch((caught) => {
+          if (!active) return;
+          setError(errorMessage(caught));
+          setLoading(false);
+        });
+    };
+
+    load();
+    window.addEventListener("tripwise:trips-changed", load);
+    return () => {
+      active = false;
+      window.removeEventListener("tripwise:trips-changed", load);
+    };
+  }, []);
 
   function startRename(trip: SavedTrip) {
     setRenamingId(trip.id);
     setRenameValue(trip.title);
-    setConfirmingId(null);
   }
 
-  function saveRename() {
+  async function saveRename() {
     if (!renamingId) return;
-    renameTrip(renamingId, renameValue);
+    const id = renamingId;
+    const clean = renameValue.trim();
+    if (!clean) return;
+
+    const previous = trips;
+    setTrips((current) => {
+      const changed = current.find((trip) => trip.id === id);
+      if (!changed) return current;
+      return [
+        { ...changed, title: clean },
+        ...current.filter((trip) => trip.id !== id),
+      ];
+    });
     setRenamingId(null);
-    refresh();
+    setError("");
+    setNotice("");
+
+    try {
+      const updated = await renameTrip(id, clean);
+      if (!updated) throw new Error("That trip no longer exists.");
+      setTrips((current) => [
+        updated,
+        ...current.filter((trip) => trip.id !== id),
+      ]);
+      setNotice("Trip renamed.");
+    } catch (caught) {
+      setTrips(previous);
+      setError(errorMessage(caught));
+    }
   }
 
-  function duplicate(id: string) {
-    duplicateTrip(id);
-    refresh();
+  async function duplicate(id: string) {
+    if (busyId) return;
+    setBusyId(id);
+    setError("");
+    setNotice("");
+    try {
+      const copy = await duplicateTrip(id);
+      if (!copy) throw new Error("That trip no longer exists.");
+      setTrips((current) => [copy, ...current]);
+      setNotice("Trip duplicated.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusyId(null);
+    }
   }
 
-  function remove(id: string) {
-    deleteTrip(id);
-    setConfirmingId(null);
-    refresh();
+  async function confirmDelete() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+    const previous = trips;
+    setTrips((current) => current.filter((trip) => trip.id !== target.id));
+    setDeleteTarget(null);
+    setError("");
+    setNotice("");
+
+    try {
+      await deleteTrip(target.id);
+      setNotice("Trip deleted.");
+    } catch (caught) {
+      setTrips(previous);
+      setError(errorMessage(caught));
+    }
   }
 
   return (
@@ -69,8 +158,9 @@ export function TripsPageClient() {
             My Trips
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
-            Saved in this browser only. Open a plan to edit it, rename it, duplicate it or start
-            again.
+            {configured && user
+              ? "Synced to your account, so your trips follow you to other devices."
+              : "Saved on this device. Sign in to save trips to your account and sync them."}
           </p>
         </div>
         <Link href="/#planner" className="btn-primary text-xs">
@@ -79,15 +169,37 @@ export function TripsPageClient() {
         </Link>
       </div>
 
-      {!trips.length ? (
+      {error ? (
+        <p role="alert" className="status-danger mb-4 rounded-2xl px-3 py-2 text-xs leading-relaxed">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p role="status" aria-live="polite" className="status-success mb-4 rounded-2xl px-3 py-2 text-xs">
+          {notice}
+        </p>
+      ) : null}
+
+      {loading ? (
+        <div className="grid gap-3 md:grid-cols-2" aria-label="Loading saved trips">
+          {[0, 1, 2, 3].map((item) => (
+            <div key={item} className="glass h-64 animate-pulse p-5">
+              <div className="h-3 w-24 rounded bg-accent-soft" />
+              <div className="mt-3 h-6 w-44 rounded bg-accent-soft" />
+              <div className="mt-4 h-20 rounded-xl bg-accent-soft/70" />
+              <div className="mt-4 h-8 w-32 rounded-xl bg-accent-soft/70" />
+            </div>
+          ))}
+        </div>
+      ) : !trips.length ? (
         <div className="glass p-10 text-center">
           <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-accent">
             <Bookmark className="h-7 w-7" aria-hidden="true" />
           </span>
-          <h2 className="mt-4 text-2xl font-extrabold text-ink">No saved trips yet</h2>
+          <h2 className="mt-4 text-2xl font-extrabold text-ink">No saved trips yet. Plan one!</h2>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-            Generate a plan and it will appear here automatically. You can also save a plan from
-            its result page.
+            Generate a plan and save it. Guests keep trips on this device; signed-in travellers
+            keep them in their account.
           </p>
           <Link href="/#planner" className="btn-primary mt-5 text-xs">
             Start planning
@@ -98,17 +210,19 @@ export function TripsPageClient() {
         <div className="grid gap-3 md:grid-cols-2">
           {trips.map((trip) => {
             const budget = trip.plan.budget;
-            const budgetText = budgetStatusLabel(budget);
+            const budgetStatus =
+              budget.status === "over" ? "over" : budget.status === "within" ? "within" : "unset";
             return (
               <article key={trip.id} className="glass flex flex-col p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-accent">
-                      {trip.plan.destination.region}
-                      {trip.plan.destination.country &&
-                      trip.plan.destination.country !== trip.plan.destination.region
-                        ? `, ${trip.plan.destination.country}`
-                        : ""}
+                    <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-accent">
+                      {trip.source === "cloud" ? (
+                        <Cloud className="h-3 w-3" aria-hidden="true" />
+                      ) : (
+                        <HardDrive className="h-3 w-3" aria-hidden="true" />
+                      )}
+                      {trip.plan.destination.name} · {trip.plan.destination.region}
                     </p>
                     {renamingId === trip.id ? (
                       <div className="mt-1 flex items-center gap-1.5">
@@ -125,16 +239,16 @@ export function TripsPageClient() {
                           onKeyDown={(event) => {
                             if (event.key === "Enter") {
                               event.preventDefault();
-                              saveRename();
+                              void saveRename();
                             }
                             if (event.key === "Escape") setRenamingId(null);
                           }}
                         />
                         <button
                           type="button"
-                          onClick={saveRename}
+                          onClick={() => void saveRename()}
                           aria-label="Save trip name"
-                          className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-white"
+                          className="grid h-8 w-8 place-items-center rounded-lg bg-primary text-primary-foreground"
                         >
                           <Save className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -142,7 +256,7 @@ export function TripsPageClient() {
                           type="button"
                           onClick={() => setRenamingId(null)}
                           aria-label="Cancel rename"
-                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-white/60 dark:hover:bg-white/10"
+                          className="grid h-8 w-8 place-items-center rounded-lg text-muted hover:bg-white/60"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -151,18 +265,18 @@ export function TripsPageClient() {
                       <h2 className="mt-0.5 truncate text-lg font-extrabold text-ink">{trip.title}</h2>
                     )}
                     <p className="mt-1 text-[11px] text-muted">
-                      Updated {formatDate(trip.updatedAt.slice(0, 10))}
+                      Last updated {formatDate(trip.updatedAt.slice(0, 10))}
                     </p>
                   </div>
                   {trip.mock ? (
-                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-semibold text-amber-800 dark:bg-amber-400/15 dark:text-amber-200">
+                    <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-semibold text-ink">
                       sample
                     </span>
                   ) : null}
                 </div>
 
                 <div className="mt-3 grid grid-cols-2 gap-2">
-                  <div className="rounded-xl bg-white/45 p-2.5 dark:bg-white/[0.05]">
+                  <div className="rounded-xl bg-white/45 p-2.5">
                     <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted">
                       <CalendarDays className="h-3 w-3" aria-hidden="true" />
                       Dates
@@ -171,28 +285,31 @@ export function TripsPageClient() {
                       {formatDateRange(trip.plan.facts.startDate, trip.plan.facts.endDate)}
                     </p>
                   </div>
-                  <div className="rounded-xl bg-white/45 p-2.5 dark:bg-white/[0.05]">
+                  <div className="rounded-xl bg-white/45 p-2.5">
                     <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted">
                       <Users className="h-3 w-3" aria-hidden="true" />
-                      Travellers
+                      Trip length
                     </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-ink">
-                      {trip.plan.facts.travellers} · {trip.plan.facts.days} days
+                      {trip.plan.facts.days} day{trip.plan.facts.days === 1 ? "" : "s"} ·{" "}
+                      {trip.plan.facts.travellers} traveller
+                      {trip.plan.facts.travellers === 1 ? "" : "s"}
                     </p>
                   </div>
                 </div>
 
                 <p
                   className={cn(
-                    "mt-2 inline-flex w-fit rounded-full px-2 py-0.5 text-[9px] font-semibold",
-                    budget.status === "over"
-                      ? "bg-rose-100 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300"
-                      : budget.status === "within"
-                        ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300"
-                        : "bg-white/60 text-muted dark:bg-white/10",
+                    "mt-2 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold",
+                    budgetStatus === "over"
+                      ? "border border-primary bg-white text-ink"
+                      : budgetStatus === "within"
+                        ? "bg-accent-soft text-ink"
+                        : "bg-white/60 text-muted",
                   )}
                 >
-                  {budgetText} · {formatINR(budget.totalGroup.amount)} group estimate
+                  <BudgetIcon status={budgetStatus} />
+                  {budgetStatusLabel(budget)} · {formatINR(budget.totalGroup.amount)} group estimate
                 </p>
 
                 <div className="mt-4 flex flex-wrap items-center gap-1.5">
@@ -210,46 +327,28 @@ export function TripsPageClient() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => duplicate(trip.id)}
+                    onClick={() => void duplicate(trip.id)}
+                    disabled={busyId === trip.id}
                     className="btn-secondary px-2.5 py-2 text-[11px]"
                   >
-                    <Copy className="h-3 w-3" aria-hidden="true" />
+                    {busyId === trip.id ? (
+                      <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3 w-3" aria-hidden="true" />
+                    )}
                     Duplicate
                   </button>
-
-                  {confirmingId === trip.id ? (
-                    <span className="inline-flex items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-50/70 p-1 dark:border-rose-400/20 dark:bg-rose-400/10">
-                      <span className="px-1 text-[10px] font-semibold text-rose-800 dark:text-rose-200">
-                        Delete?
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => remove(trip.id)}
-                        className="rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-bold text-white"
-                      >
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingId(null)}
-                        className="rounded-lg px-2 py-1 text-[10px] font-semibold text-rose-700 dark:text-rose-200"
-                      >
-                        No
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmingId(trip.id);
-                        setRenamingId(null);
-                      }}
-                      className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-muted transition hover:bg-rose-50 hover:text-rose-700 dark:hover:bg-rose-400/10 dark:hover:text-rose-300"
-                    >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
-                      Delete
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteTarget(trip);
+                      setRenamingId(null);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-muted transition hover:bg-accent-soft hover:text-ink"
+                  >
+                    <Trash2 className="h-3 w-3" aria-hidden="true" />
+                    Delete
+                  </button>
                 </div>
               </article>
             );
@@ -258,9 +357,31 @@ export function TripsPageClient() {
       )}
 
       <p className="mt-6 text-center text-[10px] leading-relaxed text-muted">
-        Trips are stored with localStorage. Clearing this site&apos;s data, using private
-        browsing, or switching browsers will remove them.
+        {configured && user
+          ? "Cloud trips are protected by row-level security. Other accounts cannot read them."
+          : "Guest trips are stored with localStorage. Clearing site data or switching browsers removes them."}
       </p>
+
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        title="Delete this trip?"
+        description="This cannot be undone."
+      >
+        <p className="text-sm leading-relaxed text-ink">
+          <span className="font-semibold">{deleteTarget?.title}</span> will be removed
+          {deleteTarget?.source === "cloud" ? " from your account" : " from this device"}.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={() => setDeleteTarget(null)} className="btn-secondary text-xs">
+            Cancel
+          </button>
+          <button type="button" onClick={() => void confirmDelete()} className="btn-primary text-xs">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Delete trip
+          </button>
+        </div>
+      </Modal>
     </main>
   );
 }

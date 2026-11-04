@@ -53,8 +53,8 @@ export function CostBadge({ kind }: { kind: "verified" | "estimate" }) {
       className={cn(
         "inline-flex shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
         kind === "verified"
-          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300"
-          : "bg-white/70 text-muted dark:bg-white/10",
+          ? "bg-accent-soft text-ink  "
+          : "bg-white/70 text-muted ",
       )}
     >
       {kind === "verified" ? "verified" : "est."}
@@ -79,7 +79,7 @@ export function InfoList({
           <span
             className={cn(
               "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-              tone === "warning" ? "bg-amber-500" : "bg-accent/70",
+              tone === "warning" ? "bg-accent" : "bg-accent/70",
             )}
           />
           {item}

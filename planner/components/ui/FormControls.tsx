@@ -1,8 +1,8 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { Check, ChevronDown, Minus, Plus, X } from "lucide-react";
+import type { CSSProperties, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
+import { AlertTriangle, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -71,7 +71,7 @@ export function TextInput({
             type="button"
             onClick={() => onValueChange("")}
             aria-label={`Clear ${label}`}
-            className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-ink dark:hover:bg-white/10"
+            className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-ink "
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -95,25 +95,30 @@ export function TextArea({
   value,
   onValueChange,
   maxLength,
+  grow,
+  counterPosition = "top",
   ...props
 }: BaseFieldProps & {
   value: string | undefined;
   onValueChange: (value: string) => void;
   maxLength?: number;
+  grow?: boolean;
+  counterPosition?: "top" | "bottom";
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "value" | "onChange" | "className" | "maxLength">) {
   const autoId = useId();
   const inputId = id ?? autoId;
   const hintId = `${inputId}-hint`;
   const length = (value ?? "").length;
+  const showTopCounter = Boolean(maxLength) && counterPosition === "top";
 
   return (
-    <div className={cn("min-w-0", className)}>
+    <div className={cn("min-w-0", grow && "flex flex-1 flex-col", className)}>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={inputId} className="field-label">
           {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
           {label}
         </label>
-        {maxLength ? (
+        {showTopCounter ? (
           <span className="mb-1.5 text-[10px] tabular-nums text-muted">
             {length}/{maxLength}
           </span>
@@ -125,9 +130,14 @@ export function TextArea({
         onChange={(event) => onValueChange(event.target.value)}
         maxLength={maxLength}
         aria-describedby={hint ? hintId : undefined}
-        className="glass-input min-h-[82px] resize-y"
+        className={cn("glass-input min-h-[82px] resize-y", grow && "flex-1")}
         {...props}
       />
+      {maxLength && counterPosition === "bottom" ? (
+        <span className="mt-1 block text-right text-[10px] tabular-nums text-muted">
+          {length}/{maxLength}
+        </span>
+      ) : null}
       {hint ? (
         <p id={hintId} className="field-hint">
           {hint}
@@ -228,7 +238,7 @@ export function NumberStepper({
           onClick={() => update(value - 1)}
           disabled={value <= min}
           aria-label={`Decrease ${label.toLowerCase()}`}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/70 bg-white/60 text-ink transition hover:bg-white disabled:opacity-40 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-white/60 text-ink transition hover:bg-white disabled:opacity-40   "
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -247,7 +257,7 @@ export function NumberStepper({
           onClick={() => update(value + 1)}
           disabled={value >= max}
           aria-label={`Increase ${label.toLowerCase()}`}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/70 bg-white/60 text-ink transition hover:bg-white disabled:opacity-40 dark:border-white/10 dark:bg-white/10 dark:hover:bg-white/15"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-white/60 text-ink transition hover:bg-white disabled:opacity-40   "
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -337,7 +347,7 @@ export function ChipGroup({
         })}
       </div>
       {hint ? <p className="field-hint">{hint}</p> : null}
-      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-amber-700 dark:text-amber-300" aria-live="polite">
+      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-ink " aria-live="polite">
         {notice}
       </p>
     </div>
@@ -362,6 +372,7 @@ export function RangeControl({
   const id = useId();
   const index = Math.max(0, options.indexOf(value));
   const hintsId = `${id}-hint`;
+  const progress = options.length > 1 ? (index / (options.length - 1)) * 100 : 0;
 
   return (
     <div className={cn("min-w-0", className)}>
@@ -384,6 +395,7 @@ export function RangeControl({
         aria-valuetext={value}
         aria-describedby={hint ? hintsId : undefined}
         className="mt-1 w-full cursor-pointer"
+        style={{ "--range-progress": `${progress}%` } as CSSProperties}
       />
       <div className="mt-1 flex justify-between text-[10px] font-medium text-muted">
         {options.map((option) => (
@@ -422,7 +434,7 @@ export function YesNo({
       <div
         role="group"
         aria-labelledby={labelId}
-        className="inline-flex rounded-xl border border-white/70 bg-white/55 p-1 dark:border-white/10 dark:bg-white/10"
+        className="inline-flex rounded-xl border border-border bg-white/55 p-1  "
       >
         {(["Yes", "No"] as const).map((option) => (
           <button
@@ -458,12 +470,12 @@ export function ToggleRow({
   description?: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/50 bg-white/40 p-3 transition hover:bg-white/60 dark:border-white/10 dark:bg-white/[0.04] dark:hover:bg-white/[0.08]">
+    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-white/40 p-3 transition hover:bg-white/60   ">
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--accent))]"
+        className="mt-0.5 h-4 w-4 shrink-0 rounded accent-[rgb(var(--primary))]"
       />
       <span>
         <span className="block text-xs font-semibold text-ink">{label}</span>
@@ -509,18 +521,19 @@ export function SectionCard({
           <p className="mt-0.5 text-[11px] leading-relaxed text-muted">{subtitle}</p>
         </div>
       </div>
-      <div className="mt-4 flex-1 space-y-3">{children}</div>
+      <div className="mt-4 flex flex-1 flex-col gap-3">{children}</div>
     </section>
   );
 }
 
 export function InlineWarning({ children }: { children: ReactNode }) {
   return (
-    <p
+    <div
       role="status"
-      className="rounded-xl border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200"
+      className="flex items-start gap-2 rounded-xl border border-primary/20 bg-white px-3 py-2 text-[11px] leading-relaxed text-ink"
     >
-      {children}
-    </p>
+      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>{children}</span>
+    </div>
   );
 }

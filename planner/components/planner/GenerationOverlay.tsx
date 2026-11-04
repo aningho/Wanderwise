@@ -86,10 +86,10 @@ function OverlayPanel({
                   className={cn(
                     "grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[11px]",
                     done
-                      ? "border-emerald-300 bg-emerald-100 text-emerald-700 dark:border-emerald-400/30 dark:bg-emerald-400/15 dark:text-emerald-300"
+                      ? "border-border bg-accent-soft text-ink   "
                       : active
                         ? "border-accent/30 bg-accent text-white"
-                        : "border-white/60 bg-white/40 text-muted dark:border-white/10 dark:bg-white/5",
+                        : "border-border bg-white/40 text-muted  ",
                   )}
                 >
                   {done ? (
@@ -117,7 +117,7 @@ function OverlayPanel({
           })}
         </ol>
 
-        <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-white/50 dark:bg-white/10">
+        <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-white/50 ">
           <div
             className="h-full rounded-full bg-accent transition-all duration-700"
             style={{ width: `${((step + 1) / steps.length) * 100}%` }}

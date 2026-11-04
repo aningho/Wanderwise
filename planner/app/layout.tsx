@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Caveat, Plus_Jakarta_Sans } from "next/font/google";
 
 import "./globals.css";
+import { AuthProvider } from "@/components/auth/AuthProvider";
+import { LocalTripsImporter } from "@/components/auth/LocalTripsImporter";
 import { Background } from "@/components/layout/Background";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
@@ -26,13 +28,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f1ff" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b1024" },
-  ],
+  themeColor: "#FFFFFF",
 };
-
-const themeScript = `(function(){try{var t=localStorage.getItem("tripwise:theme");var d=t?t==="dark":window.matchMedia("(prefers-color-scheme: dark)").matches;document.documentElement.classList.toggle("dark",d);}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -40,15 +37,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
+    <html lang="en" data-scroll-behavior="smooth">
       <body className={`${jakarta.variable} ${caveat.variable} font-sans antialiased`}>
-        <Background />
-        <Navbar />
-        <div className="relative">{children}</div>
-        <Footer />
+        <AuthProvider>
+          <Background />
+          <Navbar />
+          <LocalTripsImporter />
+          <div className="relative">{children}</div>
+          <Footer />
+        </AuthProvider>
       </body>
     </html>
   );

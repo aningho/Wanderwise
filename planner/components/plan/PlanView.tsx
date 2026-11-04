@@ -34,12 +34,8 @@ import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
-import {
-  readSurpriseExcludes,
-  saveNewTrip,
-  writeSurpriseExcludes,
-  type SavedTrip,
-} from "@/lib/storage";
+import { readSurpriseExcludes, writeSurpriseExcludes } from "@/lib/storage";
+import { saveTrip, type SavedTrip } from "@/lib/trips";
 import { cn, errorMessage } from "@/lib/utils";
 import { DaySection } from "@/components/plan/DaySection";
 import { BudgetSection } from "@/components/plan/BudgetSection";
@@ -58,7 +54,7 @@ import { InfoList } from "@/components/plan/PlanSection";
 const PlanMap = dynamic(() => import("@/components/plan/PlanMap"), {
   ssr: false,
   loading: () => (
-    <div className="grid h-[380px] place-items-center rounded-2xl bg-white/40 text-xs text-muted dark:bg-white/[0.05]">
+    <div className="grid h-[380px] place-items-center rounded-2xl bg-white/40 text-xs text-muted ">
       Loading approximate map…
     </div>
   ),
@@ -84,11 +80,19 @@ const NAV_ITEMS = [
 export function PlanView({
   trip,
   onPlanChange,
+  onChecklistChange,
   onSave,
+  saveStatus,
+  saveError,
+  savedLabel,
 }: {
   trip: SavedTrip;
   onPlanChange: (plan: TripPlan) => void;
+  onChecklistChange: (checklist: Record<string, boolean>) => void;
   onSave: () => void;
+  saveStatus: "idle" | "saving" | "saved" | "error";
+  saveError: string;
+  savedLabel: string;
 }) {
   const plan = trip.plan;
   const router = useRouter();
@@ -98,7 +102,6 @@ export function PlanView({
   const [actionError, setActionError] = useState("");
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState("");
-  const [saveNotice, setSaveNotice] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
   const actionController = useRef<AbortController | null>(null);
   const quickController = useRef<AbortController | null>(null);
@@ -204,7 +207,7 @@ export function PlanView({
       writeSurpriseExcludes(
         Array.from(new Set([...exclude, chosen.name])).slice(-10),
       );
-      saveNewTrip(response.plan, minimal, response.mock);
+      await saveTrip({ plan: response.plan, request: minimal, mock: response.mock });
       router.push(`/plan/${response.plan.id}`);
     } catch (caught) {
       if (controller.signal.aborted) setActionError("Search cancelled.");
@@ -213,11 +216,6 @@ export function PlanView({
       setActionLoading(null);
       actionController.current = null;
     }
-  }
-
-  function saveNow() {
-    onSave();
-    setSaveNotice("Saved in this browser.");
   }
 
   async function copyPlan() {
@@ -268,7 +266,7 @@ export function PlanView({
                   : ""}
               </span>
               {trip.mock ? (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-amber-800 dark:bg-amber-400/15 dark:text-amber-200">
+                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-ink  ">
                   Sample data · mock mode
                 </span>
               ) : null}
@@ -280,7 +278,7 @@ export function PlanView({
               {plan.destination.summary}
             </p>
             <p className="mt-2 text-[11px] text-muted">
-              Generated {formatDateTime(plan.createdAt)} · Saved in this browser
+              Generated {formatDateTime(plan.createdAt)} · Saved to {savedLabel}
             </p>
           </div>
 
@@ -289,7 +287,7 @@ export function PlanView({
               <RefreshCw className={cn("h-3.5 w-3.5 text-accent", actionLoading === "regenerate" && "animate-spin")} aria-hidden="true" />
               Regenerate
             </button>
-            <button type="button" onClick={saveNow} className="btn-primary px-3 py-2.5 text-xs">
+            <button type="button" onClick={onSave} className="btn-primary px-3 py-2.5 text-xs">
               <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />
               Save
             </button>
@@ -298,11 +296,11 @@ export function PlanView({
                 <Share2 className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 Share
               </summary>
-              <div className="absolute right-0 z-30 mt-2 w-64 rounded-2xl border border-white/60 bg-[rgb(var(--surface))] p-2 shadow-2xl dark:border-white/10">
+              <div className="absolute right-0 z-30 mt-2 w-64 rounded-2xl border border-border bg-[rgb(var(--surface))] p-2 shadow-2xl ">
                 <button
                   type="button"
                   onClick={copyPlan}
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 dark:hover:bg-white/10"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 "
                 >
                   <Copy className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                   Copy plan as text
@@ -310,14 +308,14 @@ export function PlanView({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 dark:hover:bg-white/10"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 "
                 >
                   <Printer className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                   Download as PDF (print)
                 </button>
                 <Link
                   href="#booking"
-                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 dark:hover:bg-white/10"
+                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs text-ink transition hover:bg-accent-soft/60 "
                 >
                   <Ticket className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                   Booking search links
@@ -338,12 +336,23 @@ export function PlanView({
           </div>
         </div>
 
-        <p aria-live="polite" className="no-print mt-1 min-h-[14px] text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-          {saveNotice}
+        <p aria-live="polite" className="no-print mt-1 min-h-[14px] text-[10px] font-semibold text-ink">
+          {saveStatus === "saving"
+            ? "Saving…"
+            : saveStatus === "saved"
+              ? "Saved"
+              : saveStatus === "error"
+                ? "Not saved"
+                : ""}
           {copyNotice ? ` ${copyNotice}` : ""}
         </p>
+        {saveError ? (
+          <p role="alert" className="status-danger mt-2 rounded-xl px-2.5 py-1.5 text-[10px] leading-relaxed">
+            {saveError}
+          </p>
+        ) : null}
 
-        <div className="mt-4 rounded-2xl border border-accent/20 bg-accent-soft/50 p-3 dark:bg-accent/10">
+        <div className="mt-4 rounded-2xl border border-accent/20 bg-accent-soft/50 p-3 ">
           <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-accent">
             <Sparkles className="h-3 w-3" aria-hidden="true" />
             Why this trip
@@ -358,7 +367,7 @@ export function PlanView({
             { icon: Users, label: "Travellers", value: String(plan.facts.travellers) },
             { icon: MapPin, label: "Trip type", value: plan.facts.tripType },
           ].map(({ icon: Icon, label, value }) => (
-            <div key={label} className="rounded-xl bg-white/45 p-2.5 dark:bg-white/[0.05]">
+            <div key={label} className="rounded-xl bg-white/45 p-2.5 ">
               <p className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-wide text-muted">
                 <Icon className="h-3 w-3" aria-hidden="true" />
                 {label}
@@ -372,7 +381,7 @@ export function PlanView({
       {actionError ? (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"
+          className="mt-3 flex items-start gap-2 rounded-2xl border border-border bg-accent-soft p-3 text-xs leading-relaxed text-ink   "
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {actionError}
@@ -380,7 +389,7 @@ export function PlanView({
       ) : null}
 
       {whatIfNotes ? (
-        <div className="mt-3 flex items-start justify-between gap-3 rounded-2xl border border-accent/20 bg-accent-soft/50 p-3 dark:bg-accent/10">
+        <div className="mt-3 flex items-start justify-between gap-3 rounded-2xl border border-accent/20 bg-accent-soft/50 p-3 ">
           <div className="flex items-start gap-2">
             <Wand2 className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <div>
@@ -388,7 +397,7 @@ export function PlanView({
               <p className="mt-0.5 text-[11px] leading-relaxed text-ink">{whatIfNotes}</p>
               {changed.length ? (
                 <p className="mt-1 text-[10px] text-muted">
-                  {changed.length} part{changed.length === 1 ? "" : "s"} changed. Look for the violet
+                  {changed.length} part{changed.length === 1 ? "" : "s"} changed. Look for the dark
                   highlights in the itinerary.
                 </p>
               ) : null}
@@ -401,7 +410,7 @@ export function PlanView({
               setChanged([]);
             }}
             aria-label="Dismiss what-if summary"
-            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted hover:bg-white/60 dark:hover:bg-white/10"
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-muted hover:bg-white/60 "
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -413,7 +422,7 @@ export function PlanView({
           <a
             key={item.id}
             href={`#${item.id}`}
-            className="shrink-0 rounded-full border border-white/60 bg-white/45 px-2.5 py-1 text-[10px] font-semibold text-muted hover:text-accent dark:border-white/10 dark:bg-white/[0.06]"
+            className="shrink-0 rounded-full border border-border bg-white/45 px-2.5 py-1 text-[10px] font-semibold text-muted hover:text-accent  "
           >
             {item.label}
           </a>
@@ -432,7 +441,7 @@ export function PlanView({
                   <li key={item.id}>
                     <a
                       href={`#${item.id}`}
-                      className="block rounded-lg px-2 py-1.5 text-[11px] font-medium text-muted transition hover:bg-white/55 hover:text-accent dark:hover:bg-white/10"
+                      className="block rounded-lg px-2 py-1.5 text-[11px] font-medium text-muted transition hover:bg-white/55 hover:text-accent "
                     >
                       {item.label}
                     </a>
@@ -471,7 +480,12 @@ export function PlanView({
             whatIfError={quickError}
           />
           <SafetySection plan={plan} />
-          <Checklist plan={plan} />
+          <Checklist
+            plan={plan}
+            checklist={trip.checklist}
+            onChange={onChecklistChange}
+            savedLabel={savedLabel}
+          />
 
           <PlanSection
             id="backup"
@@ -481,7 +495,7 @@ export function PlanView({
           >
             <div className="grid gap-2.5 sm:grid-cols-2">
               {plan.backupPlans.map((backup) => (
-                <div key={backup.scenario} className="rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+                <div key={backup.scenario} className="rounded-2xl bg-white/45 p-3 ">
                   <p className="text-xs font-bold text-ink">{backup.scenario}</p>
                   <p className="mt-1 text-[11px] leading-relaxed text-muted">{backup.plan}</p>
                 </div>
@@ -515,7 +529,7 @@ export function PlanView({
                   href={item.href}
                   target="_blank"
                   rel="noreferrer noopener"
-                  className="rounded-2xl border border-white/55 bg-white/45 p-3 transition hover:border-accent/40 hover:bg-white/65 dark:border-white/10 dark:bg-white/[0.05] dark:hover:bg-white/10"
+                  className="rounded-2xl border border-border bg-white/45 p-3 transition hover:border-accent/40 hover:bg-white/65   "
                 >
                   <span className="flex items-center justify-between gap-2 text-xs font-bold text-ink">
                     {item.label}
@@ -525,7 +539,7 @@ export function PlanView({
                 </a>
               ))}
             </div>
-            <p className="mt-3 rounded-xl bg-white/45 p-2.5 text-[10px] leading-relaxed text-muted dark:bg-white/[0.04]">
+            <p className="mt-3 rounded-xl bg-white/45 p-2.5 text-[10px] leading-relaxed text-muted ">
               Verify dates, prices and cancellation rules on the provider&apos;s site. Booking is
               always completed outside TripWise.
             </p>
@@ -547,8 +561,8 @@ export function PlanView({
 
           <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-6 pt-1 text-[11px] text-muted">
             <p className="flex items-center gap-1.5">
-              <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-              Every change is saved in this browser automatically.
+              <Check className="h-3.5 w-3.5 text-ink " aria-hidden="true" />
+              Every change is saved to {savedLabel} automatically.
             </p>
             <button
               type="button"

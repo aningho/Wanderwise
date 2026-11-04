@@ -12,6 +12,7 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  TriangleAlert,
 } from "lucide-react";
 
 import {
@@ -207,7 +208,7 @@ export function PlannerForm() {
                     "inline-flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition sm:text-sm",
                     active
                       ? "bg-accent text-white shadow-lg shadow-accent/25"
-                      : "border border-white/60 bg-white/50 text-muted hover:bg-white/80 hover:text-ink dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12]",
+                      : "border border-border bg-white/50 text-muted hover:bg-white/80 hover:text-ink   ",
                   )}
                 >
                   <Icon className="h-4 w-4" aria-hidden="true" />
@@ -218,13 +219,13 @@ export function PlannerForm() {
           </div>
 
           <details ref={detailsRef} className="relative shrink-0">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-2xl border border-white/60 bg-white/50 px-3 py-2.5 text-xs font-semibold text-ink transition hover:bg-white/80 dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.12] [&::-webkit-details-marker]:hidden">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-2xl border border-border bg-white/50 px-3 py-2.5 text-xs font-semibold text-ink transition hover:bg-white/80    [&::-webkit-details-marker]:hidden">
               <Settings2 className="h-4 w-4 text-accent" aria-hidden="true" />
               <span className="hidden sm:inline">{advanced ? "Advanced Mode" : "Simple Mode"}</span>
               <span className="sm:hidden">{advanced ? "Advanced" : "Simple"}</span>
               <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-white/60 bg-[rgb(var(--surface))] p-2 shadow-2xl dark:border-white/10">
+            <div className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-border bg-[rgb(var(--surface))] p-2 shadow-2xl ">
               <button
                 type="button"
                 onClick={() => {
@@ -232,8 +233,8 @@ export function PlannerForm() {
                   closeAdvancedMenu();
                 }}
                 className={cn(
-                  "w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 dark:hover:bg-white/10",
-                  advanced && "bg-accent-soft/70 dark:bg-white/10",
+                  "w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 ",
+                  advanced && "bg-accent-soft/70 ",
                 )}
               >
                 <span className="block text-xs font-bold text-ink">Advanced</span>
@@ -248,8 +249,8 @@ export function PlannerForm() {
                   closeAdvancedMenu();
                 }}
                 className={cn(
-                  "mt-1 w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 dark:hover:bg-white/10",
-                  !advanced && "bg-accent-soft/70 dark:bg-white/10",
+                  "mt-1 w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 ",
+                  !advanced && "bg-accent-soft/70 ",
                 )}
               >
                 <span className="block text-xs font-bold text-ink">Simple</span>
@@ -264,7 +265,7 @@ export function PlannerForm() {
                   setError("");
                   closeAdvancedMenu();
                 }}
-                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-muted transition hover:bg-white/60 hover:text-ink dark:hover:bg-white/10"
+                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-muted transition hover:bg-white/60 hover:text-ink "
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 Clear form
@@ -274,7 +275,7 @@ export function PlannerForm() {
         </div>
 
         {activeTab === "surprise" ? (
-          <div className="mt-3 rounded-2xl border border-accent/20 bg-accent-soft/40 p-3 dark:bg-accent/10">
+          <div className="mt-3 rounded-2xl border border-accent/20 bg-accent-soft/40 p-3 ">
             <p className="text-[11px] font-semibold text-accent">
               Surprise Me uses only your starting point, dates or days, budget and group size.
             </p>
@@ -296,20 +297,20 @@ export function PlannerForm() {
         ) : null}
 
         {activeTab === "discover" ? (
-          <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted dark:bg-white/[0.04]">
+          <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted ">
             We&apos;ll compare three destinations and show the reasons, costs and travel time.
             No itinerary is built until you pick one.
           </p>
         ) : null}
 
         {activeTab === "plan" && !request.to ? (
-          <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted dark:bg-white/[0.04]">
+          <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted ">
             No destination? No problem. We&apos;ll recommend three places first, then build the
             itinerary you choose.
           </p>
         ) : null}
 
-        <div className="mt-5 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-5 grid items-stretch gap-4 md:grid-cols-2 lg:grid-cols-3">
           <TripBasicsCard />
           <PeopleBudgetCard />
           {advanced ? (
@@ -319,24 +320,22 @@ export function PlannerForm() {
               <DocumentsCard />
               <ExtraOptionsCard />
             </>
-          ) : null}
+          ) : (
+            <div className="flex md:col-span-2 lg:col-span-1">
+              <UniqueTripBox standalone />
+            </div>
+          )}
         </div>
-
-        {!advanced ? (
-          <div className="mt-4 md:mt-5">
-            <UniqueTripBox standalone />
-          </div>
-        ) : null}
 
         {warnings.length ? (
           <div
             role="status"
-            className="mt-4 space-y-1.5 rounded-2xl border border-amber-300/60 bg-amber-50/75 p-3 dark:border-amber-400/20 dark:bg-amber-400/10"
+            className="mt-4 space-y-1.5 rounded-2xl border border-border bg-accent-soft p-3  "
           >
             {warnings.map((warning) => (
               <p
                 key={warning}
-                className="flex items-start gap-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200"
+                className="flex items-start gap-2 text-[11px] leading-relaxed text-ink "
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {warning}
@@ -348,13 +347,14 @@ export function PlannerForm() {
         {error ? (
           <div
             role="alert"
-            className="mt-4 rounded-2xl border border-rose-300/60 bg-rose-50/80 px-3 py-2.5 text-xs leading-relaxed text-rose-800 dark:border-rose-400/20 dark:bg-rose-400/10 dark:text-rose-200"
+            className="mt-4 flex items-start gap-2 rounded-2xl border border-primary bg-primary px-3 py-2.5 text-xs leading-relaxed text-primary-foreground"
           >
+            <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {error}
           </div>
         ) : null}
 
-        <div className="mt-5 flex flex-col gap-3 border-t border-white/50 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
+        <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between ">
           <div className="flex max-w-xl items-start gap-2 text-[11px] leading-relaxed text-muted">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
             <p>

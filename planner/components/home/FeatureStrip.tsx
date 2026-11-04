@@ -30,7 +30,7 @@ const features = [
   {
     icon: Bookmark,
     title: "Save & Share",
-    text: "Keep trips in your browser, copy the plan or print it as a PDF.",
+    text: "Keep trips on this device or sync them to your account, copy the plan or print it as a PDF.",
   },
 ];
 

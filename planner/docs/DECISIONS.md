@@ -2,6 +2,45 @@
 
 These are the choices I made where the brief left room. Change any of them freely.
 
+## Change request #2
+
+- **One monochrome light theme.** I removed the theme toggle, theme script, theme storage key,
+  all `dark:` classes, the `.dark` CSS block and `darkMode` from Tailwind. All colors live in
+  CSS variables and are mapped once in `tailwind.config.ts`. Status UI uses icons, bold text
+  and filled/outlined styles instead of red/green/yellow.
+- **Hero art is grayscale.** `public/hero.svg` was recolored with a luminance pass and the
+  `<img>` also has `grayscale contrast-[0.95]`. The map tiles are filtered to grayscale and the
+  pins/route are black.
+- **Simple mode now fills the third desktop column.** The unique-trip card moved into the main
+  grid, its textarea grows with the row and its counter sits below the textarea. Tablet spans
+  two columns; mobile stacks. Trip Basics and People & Budget use `mt-auto` for their final
+  helper notes.
+- **Supabase email auth + optional cloud trips.** Guests keep localStorage; signed-in users use
+  the `trips` table. The UI only uses `lib/trips`. `@supabase/ssr` handles cookies; `proxy.ts`
+  refreshes claims because the project uses Next.js 16. The schema is in
+  `supabase/schema.sql`.
+- **Missing Supabase env = guest mode, not a broken app.** The `/login` page explains that auth
+  needs env vars, and `/trips` renders guest trips instead of redirecting when auth is not
+  configured. When Supabase is configured, `/trips` redirects logged-out visitors to
+  `/login?next=/trips`.
+- **Publishable-key naming is supported.** The client accepts
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY` or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The service role
+  key is never referenced anywhere.
+- **Save flow is explicit for guests.** Plans generated while logged out are still saved
+  locally so the result page can open. Clicking **Save** as a guest opens the sign-in /
+  create-account / keep-on-device dialog. The pending plan is kept in sessionStorage during
+  login, then written to the account and removed from localStorage.
+- **Cloud trips are never mirrored to localStorage.** A successful cloud save removes a
+  same-id guest copy, and imports remove successfully imported local trips. This avoids
+  leaving account data on a shared computer.
+- **RLS is the authorization layer.** The browser uses the anon/publishable key only. The four
+  owner policies in `supabase/schema.sql` protect select/insert/update/delete.
+- **Delete uses a modal.** My Trips has optimistic rename/delete updates that roll back on
+  error and a confirmation dialog before deletion.
+- **Auth route guard is in the page, not the proxy.** The proxy refreshes the session but does
+  not force login globally, because guests must still be able to plan and use the AI routes.
+  `/trips` checks `getClaims()` server-side.
+
 ## Stack and providers
 
 - **Next.js 16.4.4 + React 19.3 + TypeScript 6**, App Router, Turbopack builds.
@@ -109,9 +148,10 @@ These are the choices I made where the brief left room. Change any of them freel
   library. It prints all itinerary days via a print-only block.
 - **Copy plan uses the Clipboard API** with a friendly fallback message if the browser denies
   clipboard access.
-- **Saved trips live in localStorage** (max 50), with per-trip checklist keys. There is no
-  database or auth. The Sign In button is an explicit UI-only placeholder.
-- **My Trips supports inline rename and a two-click delete confirmation**.
+- **Guest trips live in localStorage** (max 50), with per-trip checklist keys. Signed-in trips
+  live in Supabase behind RLS; the same `lib/trips` API hides the difference from the UI.
+- **My Trips supports inline rename, duplicate, optimistic updates with rollback, and a
+  confirmation dialog before delete**.
 - **Map links and booking links are static search links** (IRCTC, Google Flights search,
   Google Maps search). The app never books or takes payment.
 - **Fonts come from `next/font/google`** (Plus Jakarta Sans + Caveat). If you develop offline,
@@ -129,8 +169,8 @@ These are the choices I made where the brief left room. Change any of them freel
 2. Replace the mock hero with your own licensed photo.
 3. Replace the in-memory cache/rate limiter with Redis/Upstash if you deploy multiple
    instances.
-4. Decide whether you need accounts, cloud-synced trips, public share links or real booking
-   APIs. Those are beyond the v1 specification.
+4. Decide whether you need public share links or real booking APIs; accounts and cloud-synced
+   trips are now implemented with Supabase. Configure SMTP before inviting real users.
 5. Review the 21-day cap, 3-day default and 1-person default for your audience.
 6. Check Gemini model availability and Tavily credits against your own usage.
 7. Check the safety wording with a local expert if you publish this beyond a learning

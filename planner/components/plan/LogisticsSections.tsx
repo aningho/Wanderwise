@@ -36,7 +36,7 @@ export function TransportSection({ plan }: { plan: TripPlan }) {
     >
       <div className="grid gap-2.5 sm:grid-cols-2">
         {legs.map(({ icon: Icon, label, leg }) => (
-          <div key={label} className="rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+          <div key={label} className="rounded-2xl bg-white/45 p-3 ">
             <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
               <Icon className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               {label}
@@ -56,7 +56,7 @@ export function TransportSection({ plan }: { plan: TripPlan }) {
         <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Local transport per day</p>
         <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
           {plan.transport.local.map((day) => (
-            <div key={day.day} className="rounded-xl border border-white/55 p-2.5 text-[11px] dark:border-white/10">
+            <div key={day.day} className="rounded-xl border border-border p-2.5 text-[11px] ">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-bold text-ink">Day {day.day} · {day.mode}</span>
                 <span className="inline-flex items-center gap-1 text-muted">
@@ -83,10 +83,10 @@ export function AccommodationSection({ plan }: { plan: TripPlan }) {
     >
       <div className="grid gap-2.5 sm:grid-cols-3">
         {plan.accommodation.map((stay) => (
-          <div key={stay.name} className="rounded-2xl bg-white/45 p-3 dark:bg-white/[0.05]">
+          <div key={stay.name} className="rounded-2xl bg-white/45 p-3 ">
             <div className="flex items-start justify-between gap-2">
               <h3 className="text-sm font-bold leading-snug text-ink">{stay.name}</h3>
-              <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-semibold text-accent dark:bg-accent/15">
+              <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-semibold text-accent ">
                 {stay.style}
               </span>
             </div>
@@ -116,9 +116,9 @@ export function FoodSection({ plan }: { plan: TripPlan }) {
       icon={Utensils}
     >
       {plan.food.dietaryNotes.length ? (
-        <ul className="mb-4 space-y-1.5 rounded-2xl border border-amber-300/50 bg-amber-50/60 p-3 dark:border-amber-400/20 dark:bg-amber-400/10">
+        <ul className="mb-4 space-y-1.5 rounded-2xl border border-border bg-accent-soft p-3  ">
           {plan.food.dietaryNotes.map((note) => (
-            <li key={note} className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+            <li key={note} className="text-[11px] leading-relaxed text-ink ">
               {note}
             </li>
           ))}
@@ -144,7 +144,7 @@ export function FoodSection({ plan }: { plan: TripPlan }) {
           <details
             key={day.day}
             open={index === 0}
-            className="group rounded-2xl border border-white/55 bg-white/40 p-3 dark:border-white/10 dark:bg-white/[0.04]"
+            className="group rounded-2xl border border-border bg-white/40 p-3  "
           >
             <summary className="cursor-pointer list-none text-xs font-bold text-ink [&::-webkit-details-marker]:hidden">
               <span className="inline-flex items-center gap-2">
@@ -160,7 +160,7 @@ export function FoodSection({ plan }: { plan: TripPlan }) {
                 ["Dinner", day.dinner],
                 ["Snacks", day.snacks],
               ].map(([label, value]) => (
-                <div key={label} className="rounded-xl bg-white/55 p-2.5 dark:bg-white/[0.05]">
+                <div key={label} className="rounded-xl bg-white/55 p-2.5 ">
                   <p className="text-[9px] font-bold uppercase tracking-wide text-muted">{label}</p>
                   <p className="mt-0.5 text-[11px] leading-relaxed text-ink">{value}</p>
                 </div>
@@ -168,7 +168,7 @@ export function FoodSection({ plan }: { plan: TripPlan }) {
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {day.mustTry.map((dish) => (
-                <span key={dish} className="rounded-full bg-accent-soft/70 px-2 py-0.5 text-[10px] font-medium text-accent dark:bg-accent/15">
+                <span key={dish} className="rounded-full bg-accent-soft/70 px-2 py-0.5 text-[10px] font-medium text-accent ">
                   {dish}
                 </span>
               ))}

@@ -81,7 +81,7 @@ export function TripBasicsCard() {
           type="button"
           onClick={swapPlaces}
           aria-label="Swap starting point and destination"
-          className="grid h-9 w-9 shrink-0 place-items-center self-end rounded-full border border-white/70 bg-white/60 text-accent transition hover:bg-white hover:shadow-sm sm:mb-0.5 dark:border-white/10 dark:bg-white/10"
+          className="grid h-9 w-9 shrink-0 place-items-center self-end rounded-full border border-border bg-white/60 text-accent transition hover:bg-white hover:shadow-sm sm:mb-0.5  "
         >
           <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -141,7 +141,7 @@ export function TripBasicsCard() {
         onToggle={(value) => setField("travelType", value as (typeof TRAVEL_TYPES)[number])}
       />
 
-      <div className={cn("text-[10px] leading-relaxed text-muted")}>
+      <div className={cn("mt-auto text-[10px] leading-relaxed text-muted")}>
         Not sure yet? Leave the destination blank and we&apos;ll suggest three options first.
       </div>
     </SectionCard>

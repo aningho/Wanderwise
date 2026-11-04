@@ -33,7 +33,7 @@ export function SafetySection({ plan }: { plan: TripPlan }) {
         </div>
         <div>
           <h3 className="flex items-center gap-1.5 text-xs font-bold text-ink">
-            <TriangleAlert className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+            <TriangleAlert className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
             Hazards
           </h3>
           <div className="mt-1.5"><InfoList items={safety.hazards} tone="warning" /></div>
@@ -54,7 +54,7 @@ export function SafetySection({ plan }: { plan: TripPlan }) {
         </div>
         <div>
           <h3 className="flex items-center gap-1.5 text-xs font-bold text-ink">
-            <HeartPulse className="h-3.5 w-3.5 text-rose-500" aria-hidden="true" />
+            <HeartPulse className="h-3.5 w-3.5 text-ink" aria-hidden="true" />
             Health
           </h3>
           <div className="mt-1.5"><InfoList items={safety.health} tone="warning" /></div>
@@ -68,7 +68,7 @@ export function SafetySection({ plan }: { plan: TripPlan }) {
         </div>
       </div>
 
-      <div className="mt-4 rounded-2xl border border-white/55 bg-white/45 p-3 dark:border-white/10 dark:bg-white/[0.05]">
+      <div className="mt-4 rounded-2xl border border-border bg-white/45 p-3  ">
         <h3 className="flex items-center gap-1.5 text-xs font-bold text-ink">
           <Phone className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
           Emergency numbers

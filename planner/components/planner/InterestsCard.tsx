@@ -107,7 +107,7 @@ export function InterestsCard() {
         hint="Anything specific you'd love to do? This goes straight to the planner."
       />
 
-      <div className="flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-[11px] text-accent dark:bg-accent/15">
+      <div className="flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-[11px] text-accent ">
         <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {interests.length} of {MAX_INTERESTS} interests selected
       </div>
