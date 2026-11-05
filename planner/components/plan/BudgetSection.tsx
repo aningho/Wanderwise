@@ -15,7 +15,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
-const COLORS = ["#0A0A0A", "#27272A", "#52525B", "#71717A", "#A1A1AA", "#D4D4D8", "#E4E4E7"];
+const COLORS = ["#5b4bff", "#8b7cff", "#38bdf8", "#34d399", "#fbbf24", "#fb7185", "#64748b"];
 
 type ChartItem = {
   label: string;
@@ -46,7 +46,7 @@ function DonutChart({ items, total }: { items: ChartItem[]; total: number }) {
           cy="60"
           r={radius}
           fill="none"
-          stroke="rgba(10, 10, 10, 0.12)"
+          stroke="rgba(124, 104, 255, 0.12)"
           strokeWidth="14"
         />
         {segments.map((segment) => (
@@ -122,9 +122,9 @@ export function BudgetSection({
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
             budget.status === "over"
-              ? "border border-primary bg-white text-ink"
+              ? "bg-rose-100 text-rose-700"
               : budget.status === "within"
-                ? "bg-accent-soft text-ink"
+                ? "bg-emerald-100 text-emerald-700"
                 : "bg-white/60 text-muted",
           )}
         >
@@ -241,8 +241,8 @@ export function BudgetSection({
       </div>
 
       {budget.status === "over" ? (
-        <div className="mt-4 rounded-2xl border border-border bg-accent-soft p-3  ">
-          <p className="flex items-center gap-2 text-xs font-bold text-ink ">
+        <div className="mt-4 rounded-2xl border border-rose-200/70 bg-rose-50/60 p-3">
+          <p className="flex items-center gap-2 text-xs font-bold text-rose-800">
             <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
             How to cut costs
           </p>
@@ -261,7 +261,7 @@ export function BudgetSection({
             ))}
           </div>
           {whatIfError ? (
-            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-ink ">
+            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-rose-700">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
               {whatIfError}
             </p>

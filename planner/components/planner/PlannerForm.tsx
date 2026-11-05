@@ -132,6 +132,7 @@ export function PlannerForm() {
           seed: Date.now(),
           signal: controller.signal,
         });
+        reset();
         router.push(`/plan/${result.id}`);
         return;
       }
@@ -142,6 +143,7 @@ export function PlannerForm() {
           { name: clean.to },
           controller.signal,
         );
+        reset();
         router.push(`/plan/${result.id}`);
         return;
       }
@@ -186,7 +188,7 @@ export function PlannerForm() {
     <>
       <form
         onSubmit={handleSubmit}
-        aria-label="TripWise planner"
+        aria-label="WanderWise planner"
         className="glass relative p-3 sm:p-5 lg:p-6"
       >
         <div className="flex flex-wrap items-center gap-3">
@@ -330,12 +332,12 @@ export function PlannerForm() {
         {warnings.length ? (
           <div
             role="status"
-            className="mt-4 space-y-1.5 rounded-2xl border border-border bg-accent-soft p-3  "
+            className="mt-4 space-y-1.5 rounded-2xl border border-amber-300/60 bg-amber-50/75 p-3"
           >
             {warnings.map((warning) => (
               <p
                 key={warning}
-                className="flex items-start gap-2 text-[11px] leading-relaxed text-ink "
+                className="flex items-start gap-2 text-[11px] leading-relaxed text-amber-800"
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {warning}
@@ -347,7 +349,7 @@ export function PlannerForm() {
         {error ? (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-2xl border border-primary bg-primary px-3 py-2.5 text-xs leading-relaxed text-primary-foreground"
+            className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 px-3 py-2.5 text-xs leading-relaxed text-rose-800"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {error}

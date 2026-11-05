@@ -4,6 +4,11 @@ import type {
   TripPlan,
   WhatIfRequest,
 } from "@/lib/schemas/plan";
+import type {
+  FoodEnrichment,
+  HotelEnrichment,
+  TransportEnrichment,
+} from "@/lib/schemas/enrichment";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
 export type PlanResponse = {
@@ -92,6 +97,42 @@ export function runSafety(
   return postJson<SafetyResponse>(
     "/api/safety",
     { destination, startDate, endDate },
+    signal,
+  );
+}
+
+export function runHotelEnrichment(
+  request: TripRequest,
+  plan: TripPlan,
+  signal?: AbortSignal,
+): Promise<HotelEnrichment> {
+  return postJson<HotelEnrichment>(
+    "/api/enrich/hotels",
+    { request, plan },
+    signal,
+  );
+}
+
+export function runTransportEnrichment(
+  request: TripRequest,
+  plan: TripPlan,
+  signal?: AbortSignal,
+): Promise<TransportEnrichment> {
+  return postJson<TransportEnrichment>(
+    "/api/enrich/transport",
+    { request, plan },
+    signal,
+  );
+}
+
+export function runFoodEnrichment(
+  request: TripRequest,
+  plan: TripPlan,
+  signal?: AbortSignal,
+): Promise<FoodEnrichment> {
+  return postJson<FoodEnrichment>(
+    "/api/enrich/food",
+    { request, plan },
     signal,
   );
 }

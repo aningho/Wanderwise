@@ -1,6 +1,6 @@
 # AI notes — Gemini + Tavily in plain words
 
-TripWise uses **two separate providers**:
+WanderWise uses **two separate providers**:
 
 1. **Google Gemini** writes the JSON plan.
 2. **Tavily Search** finds current web information first.
@@ -82,7 +82,7 @@ SDK's compatibility mapping.
 
 Every AI output field is required. Optional scalar values use `.nullable()` rather than
 `.optional()`, matching the existing plan/UI data model. If the JSON parse or zod validation
-fails, TripWise retries once with a short “return only valid JSON” correction.
+fails, WanderWise retries once with a short “return only valid JSON” correction.
 
 `response.text` is the generated JSON. We do **not** treat model-provided source URLs as
 trustworthy; the API routes replace them with Tavily's source list.

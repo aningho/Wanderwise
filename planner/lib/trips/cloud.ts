@@ -5,6 +5,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { titleForPlan } from "@/lib/utils";
 import { removeGuestTrip } from "@/lib/trips/guest";
+import { removeSessionTrip } from "@/lib/trips/session";
 import { TripsError, type SavedTrip, type SaveTripInput } from "@/lib/trips/types";
 
 type TripRow = {
@@ -104,8 +105,9 @@ export async function saveCloudTrip(
 
   if (error) throw new TripsError(error.message);
 
-  // Cloud trips must not also stay in localStorage on shared computers.
+  // Cloud trips must not also stay in browser storage on shared computers.
   removeGuestTrip(input.plan.id);
+  removeSessionTrip(input.plan.id);
 
   return mapRow(data as TripRow);
 }

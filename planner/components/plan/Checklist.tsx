@@ -32,14 +32,14 @@ export function Checklist({
       icon={Briefcase}
       action={
         <span className="inline-flex items-center gap-1 rounded-full bg-white/60 px-2.5 py-1 text-[10px] font-semibold text-muted">
-          <Check className="h-3 w-3 text-ink" aria-hidden="true" />
+          <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
           {done}/{items.length}
         </span>
       }
     >
       <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-white/60">
         <div
-          className="h-full rounded-full bg-accent transition-all"
+          className="h-full rounded-full bg-emerald-500 transition-all"
           style={{ width: `${items.length ? (done / items.length) * 100 : 0}%` }}
         />
       </div>

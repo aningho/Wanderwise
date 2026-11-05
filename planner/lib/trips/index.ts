@@ -10,17 +10,17 @@ import {
   updateCloudChecklist,
   updateCloudTripPlan,
 } from "@/lib/trips/cloud";
+import { listGuestTrips, removeGuestTrip } from "@/lib/trips/guest";
 import {
-  deleteGuestTrip,
-  duplicateGuestTrip,
-  getGuestTrip,
-  listGuestTrips,
-  removeGuestTrip,
-  renameGuestTrip,
-  saveGuestTrip,
-  updateGuestChecklist,
-  updateGuestTripPlan,
-} from "@/lib/trips/guest";
+  deleteSessionTrip,
+  duplicateSessionTrip,
+  getSessionTrip,
+  listSessionTrips,
+  renameSessionTrip,
+  saveSessionTrip,
+  updateSessionChecklist,
+  updateSessionTripPlan,
+} from "@/lib/trips/session";
 import type { SavedTrip, SaveTripInput } from "@/lib/trips/types";
 
 export type { SavedTrip, SaveTripInput } from "@/lib/trips/types";
@@ -29,7 +29,7 @@ export { guestTripCount, listGuestTrips } from "@/lib/trips/guest";
 export async function listTrips(): Promise<SavedTrip[]> {
   const context = await getCloudContext();
   if (context) return listCloudTrips(context);
-  return listGuestTrips();
+  return listSessionTrips();
 }
 
 export async function getTrip(id: string): Promise<SavedTrip | null> {
@@ -38,14 +38,15 @@ export async function getTrip(id: string): Promise<SavedTrip | null> {
     const cloudTrip = await getCloudTrip(context, id);
     if (cloudTrip) return cloudTrip;
   }
-  // A plan generated as a guest can still be viewed before it is imported.
-  return getGuestTrip(id);
+  // Guest plans live only in this browser tab. Legacy local trips are read by
+  // the import flow after sign-in, not listed as new guest trips.
+  return getSessionTrip(id);
 }
 
 export async function saveTrip(input: SaveTripInput): Promise<SavedTrip> {
   const context = await getCloudContext();
   if (context) return saveCloudTrip(context, input);
-  return saveGuestTrip(input);
+  return saveSessionTrip(input);
 }
 
 export async function renameTrip(id: string, title: string): Promise<SavedTrip | null> {
@@ -54,7 +55,7 @@ export async function renameTrip(id: string, title: string): Promise<SavedTrip |
     const updated = await renameCloudTrip(context, id, title);
     if (updated) return updated;
   }
-  return renameGuestTrip(id, title);
+  return renameSessionTrip(id, title);
 }
 
 export async function duplicateTrip(id: string): Promise<SavedTrip | null> {
@@ -63,7 +64,7 @@ export async function duplicateTrip(id: string): Promise<SavedTrip | null> {
     const duplicate = await duplicateCloudTrip(context, id);
     if (duplicate) return duplicate;
   }
-  return duplicateGuestTrip(id);
+  return duplicateSessionTrip(id);
 }
 
 export async function deleteTrip(id: string): Promise<void> {
@@ -72,7 +73,7 @@ export async function deleteTrip(id: string): Promise<void> {
     const deleted = await deleteCloudTrip(context, id);
     if (deleted) return;
   }
-  deleteGuestTrip(id);
+  deleteSessionTrip(id);
 }
 
 export async function updateChecklist(
@@ -84,7 +85,7 @@ export async function updateChecklist(
     const updated = await updateCloudChecklist(context, id, checklist);
     if (updated) return updated;
   }
-  return updateGuestChecklist(id, checklist);
+  return updateSessionChecklist(id, checklist);
 }
 
 export async function updateTripPlan(
@@ -96,7 +97,7 @@ export async function updateTripPlan(
     const updated = await updateCloudTripPlan(context, id, plan);
     if (updated) return updated;
   }
-  return updateGuestTripPlan(id, plan);
+  return updateSessionTripPlan(id, plan);
 }
 
 export async function importGuestTrips(): Promise<{

@@ -10,7 +10,7 @@ export type SavedTrip = {
   createdAt: string;
   updatedAt: string;
   mock?: boolean;
-  source: "local" | "cloud";
+  source: "local" | "cloud" | "session";
 };
 
 export type SaveTripInput = {

@@ -18,6 +18,7 @@ import { formatDateTime } from "@/lib/dates";
 import { safeHttpUrl, sourceHost } from "@/lib/format";
 import { saveDiscoveryHandoff, readDiscoveryHandoff, type DiscoveryHandoff } from "@/lib/storage";
 import { saveTrip } from "@/lib/trips";
+import { usePlannerStore } from "@/store/planner";
 import type { Recommendation } from "@/lib/schemas/plan";
 import { errorMessage } from "@/lib/utils";
 import { DestinationCard } from "@/components/discover/DestinationCard";
@@ -97,6 +98,7 @@ export function DiscoverPageClient() {
         controller.signal,
       );
       await saveTrip({ plan: response.plan, request: handoff.request, mock: response.mock });
+      usePlannerStore.getState().reset();
       router.push(`/plan/${response.plan.id}`);
     } catch (caught) {
       if (controller.signal.aborted) setError("Generation cancelled. Pick a place whenever you are ready.");
@@ -123,7 +125,7 @@ export function DiscoverPageClient() {
             run a trip search with no destination. We&apos;ll show three honest options here.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link href="/#planner" className="btn-primary">
+            <Link href="/planner" className="btn-primary">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Open the planner
             </Link>
@@ -148,7 +150,7 @@ export function DiscoverPageClient() {
       />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Link href="/#planner" className="btn-secondary text-xs">
+        <Link href="/planner" className="btn-secondary text-xs">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Edit preferences
         </Link>
@@ -180,7 +182,7 @@ export function DiscoverPageClient() {
           <div className="text-right text-[11px] text-muted">
             <p>Generated {formatDateTime(result.generatedAt)}</p>
             {result.mock ? (
-              <span className="mt-1 inline-flex rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-ink  ">
+              <span className="mt-1 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                 Sample data · mock mode
               </span>
             ) : null}
@@ -207,7 +209,7 @@ export function DiscoverPageClient() {
       {error ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2 rounded-2xl border border-border bg-accent-soft p-3 text-xs leading-relaxed text-ink   "
+          className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-800"
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {error}

@@ -31,27 +31,27 @@ const typeMeta: Record<
   attraction: {
     label: "Attraction",
     icon: MapPin,
-    className: "bg-accent-soft text-ink  ",
+    className: "bg-violet-100 text-violet-700",
   },
   food: {
     label: "Food",
     icon: Utensils,
-    className: "bg-accent-soft text-ink  ",
+    className: "bg-amber-100 text-amber-700",
   },
   stay: {
     label: "Stay",
     icon: BedDouble,
-    className: "bg-accent-soft text-ink  ",
+    className: "bg-sky-100 text-sky-700",
   },
   transport: {
     label: "Transport",
     icon: Bus,
-    className: "bg-accent-soft text-ink  ",
+    className: "bg-cyan-100 text-cyan-700",
   },
   rest: {
     label: "Rest",
     icon: Coffee,
-    className: "bg-accent-soft text-ink  ",
+    className: "bg-emerald-100 text-emerald-700",
   },
 };
 
@@ -145,7 +145,7 @@ function ItemRow({
 
           {item.tip ? (
             <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-              <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-ink" aria-hidden="true" />
+              <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
               {item.tip}
             </p>
           ) : null}
@@ -207,7 +207,7 @@ function ItemRow({
                     onRemove();
                     setEditing(false);
                   }}
-                  className="inline-flex items-center gap-1 rounded-xl border border-border bg-accent-soft px-3 py-1.5 text-[10px] font-semibold text-ink transition hover:bg-accent-soft   "
+                  className="inline-flex items-center gap-1 rounded-xl border border-rose-300/60 bg-rose-50/80 px-3 py-1.5 text-[10px] font-semibold text-rose-700 transition hover:bg-rose-100"
                 >
                   <Trash2 className="h-3 w-3" aria-hidden="true" />
                   Remove
@@ -249,10 +249,14 @@ export function DaySection({
   plan,
   changed,
   onPlanChange,
+  hotelName = null,
+  foodByDay = {},
 }: {
   plan: TripPlan;
   changed: string[];
   onPlanChange: (plan: TripPlan) => void;
+  hotelName?: string | null;
+  foodByDay?: Record<number, string[]>;
 }) {
   const [activeDay, setActiveDay] = useState(plan.days[0]?.day ?? 1);
   const day = plan.days.find((item) => item.day === activeDay) ?? plan.days[0];
@@ -384,6 +388,23 @@ export function DaySection({
                   {day.items.length} stops
                 </span>
               </div>
+
+              {hotelName || foodByDay[day.day]?.length ? (
+                <div className="mb-3 flex flex-wrap gap-2 rounded-xl border border-accent/20 bg-accent-soft/40 p-2.5 text-[10px] leading-relaxed">
+                  {hotelName ? (
+                    <span className="flex items-start gap-1 text-ink">
+                      <BedDouble className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
+                      Check in at <strong>{hotelName}</strong>
+                    </span>
+                  ) : null}
+                  {foodByDay[day.day]?.length ? (
+                    <span className="flex items-start gap-1 text-ink">
+                      <Utensils className="mt-0.5 h-3 w-3 shrink-0 text-accent" aria-hidden="true" />
+                      Food picks: <strong>{foodByDay[day.day].join(" · ")}</strong>
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
 
               <ol className="relative space-y-2.5 pl-3 before:absolute before:bottom-3 before:left-0 before:top-3 before:w-px before:bg-accent/20">
                 {day.items.map((item) => (

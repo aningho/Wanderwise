@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -34,9 +34,23 @@ import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
+import {
+  applyFoodChoice,
+  applyHotelChoice,
+  applyTransportChoice,
+} from "@/lib/enrichmentBudget";
 import { readSurpriseExcludes, writeSurpriseExcludes } from "@/lib/storage";
 import { saveTrip, type SavedTrip } from "@/lib/trips";
 import { cn, errorMessage } from "@/lib/utils";
+import { useAuth } from "@/components/auth/AuthProvider";
+import {
+  HotelDetailsSection,
+  LiveFoodSection,
+  LiveTransportSection,
+  type TransportOption,
+} from "@/components/plan/EnrichmentSections";
+import { useEnrichments } from "@/components/plan/useEnrichments";
+import type { Hotel } from "@/lib/schemas/enrichment";
 import { DaySection } from "@/components/plan/DaySection";
 import { BudgetSection } from "@/components/plan/BudgetSection";
 import {
@@ -66,8 +80,11 @@ const NAV_ITEMS = [
   { id: "itinerary", label: "Day by day" },
   { id: "whatif", label: "What-if" },
   { id: "transport", label: "Transport" },
+  { id: "transport-live", label: "Live transport" },
   { id: "stay", label: "Stay" },
+  { id: "hotels", label: "Live hotels" },
   { id: "food", label: "Food" },
+  { id: "food-live", label: "Live food" },
   { id: "budget", label: "Budget" },
   { id: "safety", label: "Safety" },
   { id: "documents", label: "Checklist" },
@@ -96,6 +113,7 @@ export function PlanView({
 }) {
   const plan = trip.plan;
   const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const [changed, setChanged] = useState<string[]>([]);
   const [whatIfNotes, setWhatIfNotes] = useState("");
   const [actionLoading, setActionLoading] = useState<"regenerate" | "another" | null>(null);
@@ -103,8 +121,74 @@ export function PlanView({
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
+  const [selectedHotelName, setSelectedHotelName] = useState<string | null>(null);
+  const [selectedTransportId, setSelectedTransportId] = useState<string | null>(null);
+  const [foodApplied, setFoodApplied] = useState(false);
   const actionController = useRef<AbortController | null>(null);
   const quickController = useRef<AbortController | null>(null);
+  const appliedHotelRef = useRef(false);
+  const enrichments = useEnrichments(plan, trip.request);
+
+  const hotelOptions = enrichments.hotels.data?.hotels ?? [];
+  const preferredHotel = hotelOptions[1];
+  const defaultHotel =
+    preferredHotel &&
+    preferredHotel.priceStatus !== "na" &&
+    preferredHotel.pricePerNight !== null
+      ? preferredHotel
+      : hotelOptions.find(
+            (hotel) => hotel.priceStatus !== "na" && hotel.pricePerNight !== null,
+          ) ??
+        hotelOptions[0] ??
+        null;
+  const chosenHotel =
+    hotelOptions.find((hotel) => hotel.name === selectedHotelName) ?? defaultHotel;
+
+  const foodByDay: Record<number, string[]> = {};
+  for (const foodDay of enrichments.food.data?.days ?? []) {
+    const names = [foodDay.breakfast, foodDay.lunch, foodDay.dinner, foodDay.snacks]
+      .filter((place): place is NonNullable<typeof place> => Boolean(place))
+      .map((place) => place.name);
+    if (names.length) foodByDay[foodDay.day] = names;
+  }
+
+  // Apply the best-value hotel once, then let explicit choices take over.
+  // The timer keeps this out of the synchronous effect body (React lint).
+  useEffect(() => {
+    if (appliedHotelRef.current || selectedHotelName || !chosenHotel) return;
+    if (chosenHotel.priceStatus === "na" || chosenHotel.pricePerNight === null) return;
+    const timer = window.setTimeout(() => {
+      if (appliedHotelRef.current) return;
+      appliedHotelRef.current = true;
+      setSelectedHotelName(chosenHotel.name);
+      onPlanChange(applyHotelChoice(plan, chosenHotel));
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [chosenHotel, selectedHotelName, plan, onPlanChange]);
+
+  function chooseHotel(hotel: Hotel) {
+    appliedHotelRef.current = true;
+    setSelectedHotelName(hotel.name);
+    onPlanChange(applyHotelChoice(plan, hotel));
+  }
+
+  function chooseTransport(option: TransportOption) {
+    setSelectedTransportId(option.id);
+    if (option.fare === null) return;
+    onPlanChange(
+      applyTransportChoice(plan, {
+        label: option.name,
+        fare: option.fare,
+        priceStatus: option.priceStatus,
+        direction: option.direction,
+      }),
+    );
+  }
+
+  function useFoodEstimate(estimate: number) {
+    onPlanChange(applyFoodChoice(plan, estimate));
+    setFoodApplied(true);
+  }
 
   const allSources = [...plan.sources, ...plan.safety.sources].filter(
     (source, index, list) => list.findIndex((item) => item.url === source.url) === index,
@@ -238,13 +322,29 @@ export function PlanView({
         steps={GENERATION_STEPS}
       />
 
+      {!authLoading && !user ? (
+        <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300/60 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-900">
+          <span className="flex items-start gap-2">
+            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            You&apos;re not signed in. Sign in to save this trip.
+          </span>
+          <button
+            type="button"
+            onClick={onSave}
+            className="font-bold underline underline-offset-2"
+          >
+            Sign in
+          </button>
+        </div>
+      ) : null}
+
       <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link href="/trips" className="btn-secondary text-xs">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           My Trips
         </Link>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Link href="/#planner" className="text-xs font-semibold text-muted hover:text-accent">
+          <Link href="/planner" className="text-xs font-semibold text-muted hover:text-accent">
             Edit preferences
           </Link>
           <span className="text-muted/40">·</span>
@@ -266,7 +366,7 @@ export function PlanView({
                   : ""}
               </span>
               {trip.mock ? (
-                <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-ink  ">
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-bold normal-case tracking-normal text-amber-800">
                   Sample data · mock mode
                 </span>
               ) : null}
@@ -336,7 +436,13 @@ export function PlanView({
           </div>
         </div>
 
-        <p aria-live="polite" className="no-print mt-1 min-h-[14px] text-[10px] font-semibold text-ink">
+        <p
+          aria-live="polite"
+          className={cn(
+            "no-print mt-1 min-h-[14px] text-[10px] font-semibold",
+            saveStatus === "error" ? "text-rose-700" : "text-emerald-700",
+          )}
+        >
           {saveStatus === "saving"
             ? "Saving…"
             : saveStatus === "saved"
@@ -381,7 +487,7 @@ export function PlanView({
       {actionError ? (
         <div
           role="alert"
-          className="mt-3 flex items-start gap-2 rounded-2xl border border-border bg-accent-soft p-3 text-xs leading-relaxed text-ink   "
+          className="mt-3 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-800"
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {actionError}
@@ -397,7 +503,7 @@ export function PlanView({
               <p className="mt-0.5 text-[11px] leading-relaxed text-ink">{whatIfNotes}</p>
               {changed.length ? (
                 <p className="mt-1 text-[10px] text-muted">
-                  {changed.length} part{changed.length === 1 ? "" : "s"} changed. Look for the dark
+                  {changed.length} part{changed.length === 1 ? "" : "s"} changed. Look for the violet
                   highlights in the itinerary.
                 </p>
               ) : null}
@@ -468,10 +574,35 @@ export function PlanView({
 
           <WhatIfPanel plan={plan} onUpdated={handleWhatIf} />
 
-          <DaySection plan={plan} changed={changed} onPlanChange={onPlanChange} />
+          <DaySection
+            plan={plan}
+            changed={changed}
+            onPlanChange={onPlanChange}
+            hotelName={chosenHotel?.name ?? null}
+            foodByDay={foodByDay}
+          />
           <TransportSection plan={plan} />
+          <LiveTransportSection
+            state={enrichments.transport}
+            request={trip.request}
+            selectedId={selectedTransportId}
+            onChoose={chooseTransport}
+          />
           <AccommodationSection plan={plan} />
+          <HotelDetailsSection
+            state={enrichments.hotels}
+            plan={plan}
+            selectedName={selectedHotelName}
+            onChoose={chooseHotel}
+          />
           <FoodSection plan={plan} />
+          <LiveFoodSection
+            state={enrichments.food}
+            plan={plan}
+            request={trip.request}
+            onUseFood={useFoodEstimate}
+            foodApplied={foodApplied}
+          />
           <BudgetSection
             plan={plan}
             onPlanChange={onPlanChange}
@@ -515,7 +646,7 @@ export function PlanView({
           <PlanSection
             id="booking"
             title="Booking help"
-            subtitle="Search links only. TripWise never books, pays or stores payment details."
+            subtitle="Search links only. WanderWise never books, pays or stores payment details."
             icon={Ticket}
           >
             <div className="grid gap-2 sm:grid-cols-3">
@@ -541,7 +672,7 @@ export function PlanView({
             </div>
             <p className="mt-3 rounded-xl bg-white/45 p-2.5 text-[10px] leading-relaxed text-muted ">
               Verify dates, prices and cancellation rules on the provider&apos;s site. Booking is
-              always completed outside TripWise.
+              always completed outside WanderWise.
             </p>
           </PlanSection>
 
@@ -561,7 +692,7 @@ export function PlanView({
 
           <div className="no-print flex flex-wrap items-center justify-between gap-3 pb-6 pt-1 text-[11px] text-muted">
             <p className="flex items-center gap-1.5">
-              <Check className="h-3.5 w-3.5 text-ink " aria-hidden="true" />
+              <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
               Every change is saved to {savedLabel} automatically.
             </p>
             <button

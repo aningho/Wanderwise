@@ -1,10 +1,11 @@
 import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { titleForPlan } from "@/lib/utils";
+import { migrateLegacyStorage } from "@/lib/storageMigration";
 import { TripsError, type SavedTrip, type SaveTripInput } from "@/lib/trips/types";
 
-const TRIPS_KEY = "tripwise:trips";
-const CHECKLIST_PREFIX = "tripwise:checklist:";
+const TRIPS_KEY = "wanderwise:trips";
+const CHECKLIST_PREFIX = "wanderwise:checklist:";
 
 type GuestTripRecord = {
   id: string;
@@ -17,7 +18,9 @@ type GuestTripRecord = {
 };
 
 function storageAvailable(): boolean {
-  return typeof window !== "undefined" && Boolean(window.localStorage);
+  if (typeof window === "undefined" || !window.localStorage) return false;
+  migrateLegacyStorage();
+  return true;
 }
 
 function readTrips(): GuestTripRecord[] {

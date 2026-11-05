@@ -28,8 +28,8 @@ const config: Config = {
         glass: "24px",
       },
       boxShadow: {
-        glass: "0 24px 70px -28px rgba(0, 0, 0, 0.18)",
-        soft: "0 8px 30px -14px rgba(0, 0, 0, 0.10)",
+        glass: "0 24px 70px -28px rgba(79, 70, 229, 0.35)",
+        soft: "0 8px 30px -14px rgba(15, 27, 76, 0.18)",
       },
       keyframes: {
         float: {

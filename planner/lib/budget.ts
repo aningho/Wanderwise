@@ -90,8 +90,8 @@ export function budgetStatus(
 export function recalculateBudget(budget: Budget): Budget {
   const lines = budget.lines.map((line) => ({
     ...line,
-    perPerson: money(line.perPerson.amount),
-    groupTotal: money(line.groupTotal.amount),
+    perPerson: { ...line.perPerson, amount: roundMoney(line.perPerson.amount) },
+    groupTotal: { ...line.groupTotal, amount: roundMoney(line.groupTotal.amount) },
   }));
   const perPersonSubtotal = lines.reduce((sum, line) => sum + line.perPerson.amount, 0);
   const groupSubtotal = lines.reduce((sum, line) => sum + line.groupTotal.amount, 0);

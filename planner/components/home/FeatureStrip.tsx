@@ -39,7 +39,7 @@ export function FeatureStrip() {
     <section className="mx-auto max-w-7xl px-4 py-14 sm:px-6" aria-labelledby="features-heading">
       <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Why TripWise</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Why WanderWise</p>
           <h2 id="features-heading" className="section-title mt-1">
             Less planning admin. More trip.
           </h2>

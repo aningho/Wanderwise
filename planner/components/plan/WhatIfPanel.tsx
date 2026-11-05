@@ -122,12 +122,12 @@ export function WhatIfPanel({
       </form>
 
       {error ? (
-        <p role="alert" className="mt-2 rounded-xl bg-accent-soft p-2.5 text-[11px] text-ink  ">
+        <p role="alert" className="mt-2 rounded-xl bg-rose-50/80 p-2.5 text-[11px] text-rose-800">
           {error}
         </p>
       ) : null}
       {notes ? (
-        <p aria-live="polite" className="mt-2 rounded-xl bg-accent-soft p-2.5 text-[11px] leading-relaxed text-ink  ">
+        <p aria-live="polite" className="mt-2 rounded-xl bg-emerald-50/80 p-2.5 text-[11px] leading-relaxed text-emerald-800">
           {notes}
         </p>
       ) : null}

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
-  ArrowDown,
+  ArrowRight,
   Compass,
   HeartHandshake,
   Send,
@@ -28,7 +28,7 @@ export function Hero() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
         >
-          <div className="inline-flex items-center gap-2 rounded-full border border-border bg-white/55 px-3 py-1.5 text-xs font-semibold text-accent shadow-sm backdrop-blur-md  ">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/70 bg-white/55 px-3 py-1.5 text-xs font-semibold text-accent shadow-sm backdrop-blur-md  ">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-50" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-accent" />
@@ -38,12 +38,12 @@ export function Hero() {
 
           <h1 className="mt-5 text-5xl font-extrabold leading-[1.02] tracking-tight text-ink sm:text-6xl lg:text-7xl">
             Where to{" "}
-            <span className="relative inline-block font-script font-semibold italic text-[#404040]">
+            <span className="relative inline-block font-script font-semibold italic text-accent">
               next?
               <svg
                 aria-hidden="true"
                 viewBox="0 0 150 16"
-                className="absolute -bottom-2 left-0 h-3.5 w-full overflow-visible text-[#0A0A0A]"
+                className="absolute -bottom-2 left-0 h-3.5 w-full overflow-visible text-accent"
               >
                 <path
                   d="M4 12 C 34 3, 84 3, 146 9"
@@ -54,12 +54,12 @@ export function Hero() {
                 />
               </svg>
             </span>
-            <span className="relative ml-3 hidden h-10 w-10 align-middle text-[#0A0A0A] sm:inline-block">
+            <span className="relative ml-3 hidden h-10 w-10 align-middle text-accent sm:inline-block">
               <Send className="absolute left-0 top-0 h-7 w-7 -rotate-12" aria-hidden="true" />
               <svg
                 aria-hidden="true"
                 viewBox="0 0 80 30"
-                className="absolute left-2 top-6 h-6 w-20 text-[#A1A1AA]"
+                className="absolute left-2 top-6 h-6 w-20 text-accent/55"
               >
                 <path
                   d="M2 8 C 24 24, 48 25, 76 6"
@@ -74,7 +74,7 @@ export function Hero() {
           </h1>
 
           <p className="mt-6 max-w-xl text-base leading-relaxed text-muted sm:text-lg">
-            Let TripWise plan your perfect journey — personalized, safe and unforgettable.
+            Let WanderWise plan your perfect journey — personalized, safe and unforgettable.
             Tell us as much or as little as you like.
           </p>
 
@@ -82,7 +82,7 @@ export function Hero() {
             {badges.map(({ label, icon: Icon }) => (
               <span
                 key={label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-white/55 px-3 py-1.5 text-xs font-semibold text-ink shadow-sm backdrop-blur-md  "
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-3 py-1.5 text-xs font-semibold text-ink shadow-sm backdrop-blur-md  "
               >
                 <Icon className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 {label}
@@ -91,10 +91,10 @@ export function Hero() {
           </div>
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
-            <a href="#planner" className="btn-primary">
+            <Link href="/planner" className="btn-primary">
               Start planning
-              <ArrowDown className="h-4 w-4" aria-hidden="true" />
-            </a>
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
             <Link href="/explore" className="btn-secondary">
               <Compass className="h-4 w-4 text-accent" aria-hidden="true" />
               Explore ideas
@@ -115,7 +115,7 @@ export function Hero() {
               <img
                 src="/hero.svg"
                 alt="Illustration of a traveller with a backpack looking over a Greek-island-style sea view, beside a signpost reading Explore, Discover, Travel, Repeat."
-                className="h-auto w-full grayscale contrast-[0.95]"
+                className="h-auto w-full"
                 width={880}
                 height={680}
               />
@@ -123,7 +123,7 @@ export function Hero() {
           </div>
 
           <div className="glass absolute -left-3 bottom-10 hidden items-center gap-3 p-3 sm:flex">
-            <span className="grid h-9 w-9 place-items-center rounded-xl bg-accent-soft text-ink  ">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-emerald-100 text-emerald-700">
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </span>
             <div>

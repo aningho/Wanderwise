@@ -134,7 +134,7 @@ export default function ExplorePage() {
       {error ? (
         <div
           role="alert"
-          className="mt-4 flex items-start gap-2 rounded-2xl border border-border bg-accent-soft p-3 text-xs leading-relaxed text-ink   "
+          className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 p-3 text-xs leading-relaxed text-rose-800"
         >
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           {error}
@@ -178,7 +178,7 @@ export default function ExplorePage() {
                 {result.mock ? " · sample data in mock mode" : ""}
               </p>
             </div>
-            <Link href="/#planner" className="btn-secondary text-xs">
+            <Link href="/planner" className="btn-secondary text-xs">
               Build a full trip
             </Link>
           </div>

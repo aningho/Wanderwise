@@ -1,4 +1,4 @@
--- TripWise cloud trips schema.
+-- WanderWise cloud trips schema.
 -- Run this once in Supabase Dashboard -> SQL Editor.
 -- RLS is the authorization boundary: the browser only uses the anon/publishable key.
 

@@ -1,11 +1,14 @@
 import type { DiscoverResult } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
+import { migrateLegacyStorage } from "@/lib/storageMigration";
 
-const DISCOVERY_KEY = "tripwise:discovery";
-const SURPRISE_EXCLUDES_KEY = "tripwise:surprise-excluded";
+const DISCOVERY_KEY = "wanderwise:discovery";
+const SURPRISE_EXCLUDES_KEY = "wanderwise:surprise-excluded";
 
 function storageAvailable(): boolean {
-  return typeof window !== "undefined" && Boolean(window.localStorage);
+  if (typeof window === "undefined" || !window.localStorage) return false;
+  migrateLegacyStorage();
+  return true;
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -34,6 +37,7 @@ export type DiscoveryHandoff = {
 
 export function saveDiscoveryHandoff(handoff: DiscoveryHandoff): void {
   if (typeof window === "undefined") return;
+  migrateLegacyStorage();
   try {
     window.sessionStorage.setItem(DISCOVERY_KEY, JSON.stringify(handoff));
   } catch {
@@ -43,6 +47,7 @@ export function saveDiscoveryHandoff(handoff: DiscoveryHandoff): void {
 
 export function readDiscoveryHandoff(): DiscoveryHandoff | null {
   if (typeof window === "undefined") return null;
+  migrateLegacyStorage();
   try {
     const raw = window.sessionStorage.getItem(DISCOVERY_KEY);
     return raw ? (JSON.parse(raw) as DiscoveryHandoff) : null;
@@ -68,11 +73,11 @@ export function clearSurpriseExcludes(): void {
 
 export function readStoredAdvanced(): boolean | null {
   if (!storageAvailable()) return null;
-  const value = window.localStorage.getItem("tripwise:advanced");
+  const value = window.localStorage.getItem("wanderwise:advanced");
   return value === null ? null : value === "true";
 }
 
 export function writeStoredAdvanced(value: boolean): void {
   if (!storageAvailable()) return;
-  window.localStorage.setItem("tripwise:advanced", String(value));
+  window.localStorage.setItem("wanderwise:advanced", String(value));
 }
