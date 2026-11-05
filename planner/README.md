@@ -32,8 +32,8 @@ Copy `.env.example` to `.env.local` and fill in what you need:
 
 ```env
 GEMINI_API_KEY=
-GEMINI_MODEL=gemini-3.6-flash
-GEMINI_FALLBACK_MODEL=gemini-3.5-flash-lite
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODEL=gemini-3.6-flash
 TAVILY_API_KEY=
 MOCK_AI=false
 NEXT_PUBLIC_APP_NAME=WanderWise

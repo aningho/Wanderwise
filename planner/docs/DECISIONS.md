@@ -99,7 +99,7 @@ These are the choices I made where the brief left room. Change any of them freel
   a student to read.
 - **Google Gemini via `@google/genai` 2.32**, using `models.generateContent` with
   `responseMimeType: "application/json"` and a JSON Schema generated from zod. The default
-  `GEMINI_MODEL` is `gemini-3.6-flash`, with `gemini-3.5-flash-lite` as a fallback. These are
+  `GEMINI_MODEL` is `gemini-3.5-flash-lite`, with `gemini-3.6-flash` as a fallback. These are
   explicit stable IDs rather than `-latest` aliases; during testing the `gemini-flash-latest`
   alias returned 503 high-demand errors. Both models are configurable.
 - **Gemini requests are bounded**: the SDK's default five retry attempts are disabled, a

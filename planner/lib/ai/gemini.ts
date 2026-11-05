@@ -7,8 +7,8 @@ import { todayISO } from "@/lib/dates";
 import type { Source } from "@/lib/schemas/plan";
 import type { ResearchResult } from "@/lib/search/tavily";
 
-const DEFAULT_MODEL = "gemini-3.6-flash";
-const DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash";
 
 let client: GoogleGenAI | null = null;
 
