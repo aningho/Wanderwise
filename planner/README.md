@@ -314,61 +314,91 @@ in development. See [`docs/HASDATA_SETUP.md`](docs/HASDATA_SETUP.md).
 and Flights parsers are tolerant and **unverified against live data** until
 `npx tsx scripts/probe-hasdata.ts` is run with a real key. The app still works with Tavily only.
 
+HasData is now used for:
+- one SERP Light query per hotel enrichment (Google snippets + AI Overview text),
+- one SERP Light query per transport enrichment when Train is selected,
+- one Google Flights call when both airport codes resolve,
+- the on-demand “Google’s quick summary” card (SERP + AI Overview only when a pageToken exists).
+
+Unknown airport codes are resolved by Gemini only when the built-in map misses; the result must
+match `/^[A-Z]{3}$/`. Vellore and similar places get a ground-transfer note.
+
 ### Caching and provider caps
 
 | Data | Cache | Cap per plan |
 |---|---:|---:|
-| Tavily research | 30 min | Existing query caps (at most 3 queries per research call) |
-| Hotels / food | 30 min | 3 queries + optional Extract |
-| Flights / trains | 60 min | 1 HasData Flights call; Tavily transport research |
-| Weather | 6 hours | One Open-Meteo geocode + forecast |
-| HasData SERP / AI Overview helpers | 30 min where cached | Not called by the current UI flow |
+| Tavily research | 30 min | At most 3 queries per call; multi-city city calls use 2 queries per stop (max 12) |
+| Ideas | 30 min | At most 2 Tavily searches + 1 Gemini call |
+| Hotels / food | 30 min | 3 queries + optional Extract + 1 HasData SERP for hotels |
+| Flights / trains | 60 min | 1 HasData Flights call; 1 HasData SERP when Train is selected |
+| Weather | 6 hours | One Open-Meteo geocode + forecast; typical-weather search only when out of range |
+| Exchange rates | 6 hours | One Frankfurter call for the unique currencies |
+| HasData AI Overview | 30 min with the quick-facts result | Only after a SERP pageToken |
 
-Independent enrichment requests run in parallel. Expensive sections load after the main plan;
-they do not block the initial itinerary. Failed providers become `NA`/an empty result, never a
-crash.
+Independent enrichment requests run in parallel. Hotels, transport and food wait until the
+traveller scrolls near those sections; weather loads early (it is free) and ideas/quick-facts load
+on demand. Strict-budget plans load the expensive sections immediately so the auto-fix can run.
+A failed provider becomes `NA`/an empty result, never a crash.
 
-### Weather
+### Weather, opens and itinerary checks
 
 Open-Meteo is free and needs no key. The itinerary shows a per-day chip with high/low °C, rain
-chance, sunrise and sunset when the dates are inside its 16-day window. Outside that window the
-result says so instead of inventing a forecast. The day timeline labels Morning, Afternoon,
-Evening and Night, and shows opening hours/ticket price when the plan supplies them. The
-itinerary prompt asks Gemini for the four blocks and a sunrise activity on suitable trips.
+chance, sunrise and sunset when the dates are inside its 16-day window. Outside that window, a
+Tavily search + Gemini extracts **typical weather** and labels it “Typical weather, not a forecast”.
+The prompt receives real sunrise/sunset and rain facts; the four blocks are Morning, Afternoon,
+Evening and Night. Shopping/nightlife interests push markets and shows into the evening.
 
-Weather is currently **presentation + prompt guidance**, not a full TypeScript re-planner. The
-What-if flow does not yet automatically consume the weather facts, and there is no complete
-`validateItinerary` correction loop.
+`lib/itineraryValidation.ts` checks overlaps, travel time, meal windows, pace, opening hours,
+closed days, last entry and rain conflicts. If there are hard errors, the server sends **one**
+targeted Gemini correction request for the days; remaining warnings stay visible in the plan.
+Opening hours/ticket prices come from research notes; unknown hours are shown as unconfirmed.
 
 ### Strict budget
 
 The form has a Strict Budget toggle in both Simple and Advanced modes. `lib/budgetEngine.ts`
-contains `calculateBudget` and `autoFixBudget`; unit tests cover over/exact/impossible budgets,
-per-person targets and three-round auto-fix. Strict display uses a **5%** reserve and zero
-shopping unless explicitly requested. The result page shows the “Strict budget ✓” progress bar
-and an over-budget message with two quick-fix actions.
+contains `calculateBudget` and `autoFixBudget`; tests cover over/exact/impossible budgets,
+per-person targets, multi-city and three-round auto-fix. Strict display uses a **5%** reserve,
+zero shopping unless requested, and conservative uplift for estimates.
 
-The auto-fix helper is tested but is **not automatically applied** to the live plan yet. Discover
-and Surprise Me do not yet filter destinations by minimum feasible cost.
+The result page automatically tries cheaper live food, hotel and transport choices (three rounds)
+and shows the “Strict budget ✓” progress bar. Discover and Surprise Me filter out destinations
+whose lowest feasible cost is over the cap. What-if changes that would break the cap show a
+warning, and the over-budget panel offers Remove a stop/day, Pick a closer destination, and Raise
+the budget.
 
 ### Multi-city and multi-country
 
 The planner has a stops builder in both modes: 2–6 stops, city/country/nights, reorder buttons,
 and “Let WanderWise choose the best order”. Duplicate adjacent stops and too many nights are
 validated; too few days produce a gentle warning. One-way and round-trip semantics are passed to
-the prompt. The result page shows a route overview from the saved stops.
+the prompt.
 
-The current plan generator still uses one structured Gemini call with the stop list rather than
-the requested skeleton + parallel per-city calls. Intercity legs are prompted but not guaranteed
-in every response. The “Other trips you could do in the same time” endpoint/section and live
-currency/visa research are **not implemented in this pass**.
+Multi-city generation now runs in two rounds: a small route skeleton, then one day-plan call per
+city in parallel plus one non-itinerary call. The server merges dates, global day numbers and
+cities; if a city call fails, the route falls back to the existing structured plan. Stops are
+geocoded for the Leaflet route and the result page shows a route overview with nights, duration
+and leg cost.
+
+Multi-country trips include visa/entry notes when research supports them and exact Frankfurter
+INR rates with the rate date. There is still no dedicated visa provider; those notes remain
+research-dependent.
 
 ### Transport comparison
 
-The Transport section now has Train/Flight/Bus summary cards, a mode switch, per-person and group
+The Transport section has Train/Flight/Bus summary cards, a mode switch, per-person and group
 fares, cheapest/fastest labels, a selected-option line and the existing booking/status labels.
-Train and flight data still come from one transport endpoint rather than separate lazy endpoints;
-multi-city legs are not yet an accordion.
+The whole bundle is viewport-lazy, not split into separate train and flight calls; the per-leg
+multi-city transport accordion is not implemented yet. Car is omitted because there is no
+provider car-fare source. Strict auto-fix uses the live food, hotel and transport options; it
+does not yet synthesize free-activity swaps or shorter-stop plans beyond those options.
+
+### Vercel duration limits
+
+`/api/ideas`, `/api/enrich/quick-facts` and `/api/enrich/weather` use `maxDuration = 60`.
+The existing `/api/plan`, `/api/discover` and `/api/whatif` still use 120 because multi-city runs
+several Gemini rounds. Vercel Hobby currently caps a function at 60 seconds; the multi-city
+pipeline therefore needs a Pro plan (or fewer stops) if it exceeds that on a cold run. Check the
+current limit in the Vercel dashboard before deploying.
 
 ### Simple mode default
 
@@ -384,12 +414,15 @@ old “Advanced” preference is reset.
 - [ ] Tell me how many credits one real plan used; the in-memory log is only a guide.
 - [ ] Confirm `TAVILY_API_KEY`, the Gemini key and the model names are still set in Vercel.
 - [ ] Test a 3-stop Multi-City trip in Simple mode; open a hotel card and confirm the “Also check
-      on” links, then check the route overview.
-- [ ] Test a multi-country trip; verify visa/currency text is clearly marked as an estimate or NA.
-- [ ] Test Strict Budget on with a very low budget; check the 5% reserve, progress bar and the
-      over-budget message.
-- [ ] Test a trip with a weather chip and a sunrise/sunset time; confirm the dates are inside the
-      16-day window or the UI says typical/unavailable.
+      on” links, then check the route overview and numbered map stops.
+- [ ] Test a multi-country trip; verify visa/currency text is clearly marked as an estimate or NA,
+      and that the Frankfurter rate date is shown.
+- [ ] Test Strict Budget on with a very low budget; check the 5% reserve, progress bar, automatic
+      cheaper choices and all three over-budget actions.
+- [ ] Test a trip with a weather chip and a sunrise/sunset time; confirm live forecast vs typical
+      weather labels.
 - [ ] Test the Train/Flight/Bus switch and choose one option; verify the budget updates.
-- [ ] Test a rainy-day What-if and confirm it does not crash (full weather-aware re-planning is
-      still a known gap).
+- [ ] Test a rainy-day What-if; confirm the weather facts are included and any strict-budget
+      warning appears.
+- [ ] Test “Other trips you could do in the same time” and its “Plan this trip” prefill.
+- [ ] Open “Google’s quick summary” once and check the HasData credit balance.

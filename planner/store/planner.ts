@@ -26,6 +26,7 @@ type PlannerState = {
   setTab: (tab: PlannerTab) => void;
   setAdvanced: (advanced: boolean) => void;
   hydrateAdvanced: () => void;
+  setRequest: (request: TripRequest) => void;
   reset: () => void;
 };
 
@@ -133,6 +134,8 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     const stored = readStoredFormMode();
     set({ advanced: stored ?? false });
   },
+
+  setRequest: (request) => set({ request: { ...request } }),
 
   reset: () =>
     set({

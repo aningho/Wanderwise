@@ -197,6 +197,9 @@ function ItemRow({
                 </span>
               )}
               {item.ticketCost ? <span>· ticket {moneyLabel(item.ticketCost)}</span> : null}
+              {item.hoursSource ? (
+                <span className="text-[9px] text-muted/80">· source: {item.hoursSource}</span>
+              ) : null}
             </p>
           ) : null}
 
@@ -450,6 +453,16 @@ export function DaySection({
                   </span>
                 </div>
               </div>
+
+              {day.items.some(
+                (item) =>
+                  /sunrise/i.test(`${item.place} ${item.tip}`) ||
+                  (item.startTime < "06:30" && item.type === "attraction"),
+              ) ? (
+                <p className="mb-2 inline-flex rounded-full bg-orange-100 px-2 py-1 text-[9px] font-bold text-orange-800">
+                  Sunrise day
+                </p>
+              ) : null}
 
               {weatherNote ? (
                 <p className="mb-2 rounded-xl bg-amber-50/80 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-800">

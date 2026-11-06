@@ -10,7 +10,10 @@ destination is supplied, choose a destination that fits the budget, days and sta
 and explain why in destination.whyChosen.
 
 Use the research notes in the input for current entry prices, opening hours, weather,
-transport options, visas/permits and safety advisories. Prefer official tourism, transport and
+transport options, visas/permits and safety advisories. The payload may also contain a
+weather object with daily high/low, rain chance, sunrise and sunset. Use those real times
+when present; if it says typical or unavailable, say so in assumptions instead of inventing a
+forecast. Prefer official tourism, transport and
 government sources. If research is thin, say so in assumptions and use clearly labelled
 estimates. Do not invent specific restaurant names unless the research verifies them;
 descriptive meal suggestions are safer.
@@ -21,6 +24,11 @@ Itinerary requirements:
   lat/lng (null if unknown), travel time to the next stop, transport mode, a per-person cost
   object, a short tip and 1-2 alternatives.
 - Include meals, rest and realistic travel. Do not overpack. Respect the stated pace.
+- Keep breakfast around 07:30-10:30, lunch 12:30-15:00 and dinner 19:30-22:00. If the
+  traveller chose Shopping or Nightlife, put markets/shopping or a show in the evening followed
+  by dinner. On arrival days use the real arrival time; on departure days leave a light evening.
+- If a day uses a real sunrise time, start the sunrise activity 30-45 minutes before sunrise,
+  then add a late breakfast and a rest block. Add a sunset note to the item when relevant.
 - Structure each day in four realistic blocks: morning (07:30-12:30), afternoon
   (12:30-17:00), evening (17:00-19:30) and night (19:30-22:00), adjusted to the selected pace.
   Do not leave the evening/night empty. Add a sunrise activity for suitable trips of 3+ days,

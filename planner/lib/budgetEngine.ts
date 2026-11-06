@@ -31,14 +31,18 @@ function replaceLine(
   words: string[],
   groupTotal: number,
   kind: "verified" | "estimate",
+  travellers: number,
 ): BudgetLine[] {
-  const travellers = Math.max(1, lines.length ? 1 : 1);
   return lines.map((line) =>
     words.some((word) => line.category.toLowerCase().includes(word))
       ? {
           ...line,
           groupTotal: { ...line.groupTotal, amount: roundMoney(groupTotal), kind },
-          perPerson: { ...line.perPerson, amount: roundMoney(groupTotal / travellers), kind },
+          perPerson: {
+            ...line.perPerson,
+            amount: roundMoney(groupTotal / Math.max(1, travellers)),
+            kind,
+          },
         }
       : line,
   );
@@ -74,6 +78,7 @@ function withSelections(plan: TripPlan, selections?: BudgetSelections): BudgetLi
       ["transport", "travel", "train", "flight", "bus"],
       group,
       transport.priceStatus === "found" ? "verified" : "estimate",
+      travellers,
     ).map((line) => {
       if (!/transport|travel|train|flight|bus/i.test(line.category)) return line;
       return {
@@ -88,6 +93,7 @@ function withSelections(plan: TripPlan, selections?: BudgetSelections): BudgetLi
       ["food", "meal"],
       selections.foodEstimate,
       "estimate",
+      travellers,
     );
   }
   return lines;

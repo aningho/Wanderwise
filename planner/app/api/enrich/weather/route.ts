@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { applyRateLimit, NO_STORE, readJsonBody, validationError } from "@/lib/api";
+import { fetchTypicalWeather } from "@/lib/ai/typicalWeather";
 import { emptyWeatherResult, fetchWeatherForPlace } from "@/lib/providers/openMeteo";
 import { enrichmentRequestSchema } from "@/lib/schemas/enrichment";
 import type { WeatherResult } from "@/lib/schemas/weather";
@@ -31,13 +32,22 @@ export async function POST(request: Request) {
   const endDate = tripRequest.endDate ?? plan.facts.endDate ?? null;
 
   try {
-    const weather: WeatherResult = await fetchWeatherForPlace({
+    let weather: WeatherResult = await fetchWeatherForPlace({
       name: location,
       startDate,
       endDate,
       latitude: destination.lat,
       longitude: destination.lng,
     });
+    if (!weather.days.length && weather.typical && startDate && endDate) {
+      const typical = await fetchTypicalWeather({
+        location,
+        startDate,
+        endDate,
+        note: weather.note,
+      });
+      if (typical) weather = typical;
+    }
     return NextResponse.json(weather, { headers: NO_STORE });
   } catch (error) {
     // fetchWeatherForPlace is already calm; this is the belt-and-braces path.

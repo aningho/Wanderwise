@@ -84,6 +84,7 @@ export function BudgetSection({
   whatIfLoading,
   whatIfError,
   strictBudget = false,
+  onRaiseBudget,
 }: {
   plan: TripPlan;
   onPlanChange: (plan: TripPlan) => void;
@@ -91,6 +92,7 @@ export function BudgetSection({
   whatIfLoading: boolean;
   whatIfError: string;
   strictBudget?: boolean;
+  onRaiseBudget?: () => void;
 }) {
   const budget = plan.budget;
   const strictSummary = calculateBudget(plan, { strict: strictBudget });
@@ -210,6 +212,15 @@ export function BudgetSection({
                     {fix}
                   </button>
                 ))}
+                {onRaiseBudget ? (
+                  <button
+                    type="button"
+                    onClick={onRaiseBudget}
+                    className="chip text-[9px]"
+                  >
+                    Raise the budget to {formatINR(strictUsed)}
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}

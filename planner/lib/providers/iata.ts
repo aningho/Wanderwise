@@ -39,6 +39,24 @@ export function resolveIata(place?: string | null): string | null {
   return null;
 }
 
+const GROUND_NOTES: Record<string, string> = {
+  vellore:
+    "Vellore's nearest major airport is Chennai (MAA), about 2.5–3 hours by road. Add a ground transfer; the fare is not included in the flight price.",
+  coimbatore:
+    "Coimbatore airport (CJB) is close to the city; confirm the transfer time from your exact stay.",
+  pondicherry:
+    "Puducherry's nearest major airport is Chennai (MAA); allow a road transfer of about 3 hours.",
+  manali:
+    "The nearest practical airport is Bhuntar/Kullu (KUU), with a mountain road transfer; allow extra time.",
+};
+
+export function airportGroundNote(place?: string | null): string | null {
+  if (!place) return null;
+  const clean = place.toLowerCase();
+  const key = Object.keys(GROUND_NOTES).find((name) => clean.includes(name));
+  return key ? GROUND_NOTES[key] : null;
+}
+
 export function iataMapForDisplay(): Array<[string, string]> {
   return Object.entries(CITY_TO_IATA);
 }

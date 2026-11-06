@@ -77,6 +77,15 @@ export const planStopSchema = z.object({
   lng: nullableNumber,
 });
 
+export const exchangeRateSchema = z.object({
+  country: z.string(),
+  currency: z.string(),
+  /** INR per one unit of the foreign currency. */
+  rateToInr: z.number(),
+  date: z.string(),
+  source: z.string(),
+});
+
 export const planLegSchema = z.object({
   from: z.string(),
   to: z.string(),
@@ -196,6 +205,7 @@ export const tripPlanContentSchema = z.object({
   facts: tripFactsSchema,
   stops: z.array(planStopSchema).optional(),
   legs: z.array(planLegSchema).optional(),
+  exchangeRates: z.array(exchangeRateSchema).optional(),
   days: z.array(dayPlanSchema),
   transport: planTransportSchema,
   accommodation: z.array(accommodationSchema),
@@ -230,6 +240,7 @@ export type DayPlan = z.infer<typeof dayPlanSchema>;
 export type ItineraryItem = z.infer<typeof itineraryItemSchema>;
 export type PlanStop = z.infer<typeof planStopSchema>;
 export type PlanLeg = z.infer<typeof planLegSchema>;
+export type ExchangeRate = z.infer<typeof exchangeRateSchema>;
 export type Budget = z.infer<typeof budgetSchema>;
 export type BudgetLine = z.infer<typeof budgetLineSchema>;
 export type SafetyInfo = z.infer<typeof safetyInfoSchema>;

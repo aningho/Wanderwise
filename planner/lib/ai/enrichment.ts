@@ -10,8 +10,13 @@ import {
 } from "@/lib/ai/sources";
 import { todayISO } from "@/lib/dates";
 import { safeHttpUrl } from "@/lib/format";
-import { googleFlights, isHasDataConfigured } from "@/lib/providers/hasdata";
-import { resolveIata } from "@/lib/providers/iata";
+import {
+  googleFlights,
+  googleSerp,
+  isHasDataConfigured,
+} from "@/lib/providers/hasdata";
+import { airportGroundNote, resolveIata } from "@/lib/providers/iata";
+import { resolveAirportsWithGemini } from "@/lib/ai/airportResolver";
 import {
   foodAiSchema,
   hotelAiSchema,
@@ -37,6 +42,7 @@ import {
 } from "@/lib/search/tavily";
 
 const CACHE_TTL_MS = 30 * 60_000;
+const TRANSPORT_CACHE_TTL_MS = 60 * 60_000;
 const MAX_RESULTS = 4;
 const GEMINI_TIMEOUT_MS = 46_000;
 
@@ -88,6 +94,49 @@ function hotelQueries(request: TripRequest, plan: TripPlan): string[] {
     `${destination} hotels near the main attraction or city centre ${month}`,
     `${destination} ${style || "hostel OR homestay"} price per night ${month}`,
   ];
+}
+
+/**
+ * One optional HasData SERP call adds Google's live snippets to the same
+ * research object. It is capped at one call per enrichment and silently
+ * skipped without a key or when HasData fails.
+ */
+async function addHasDataResearch(
+  research: ResearchResult,
+  query: string,
+  planId?: string,
+): Promise<void> {
+  if (!isHasDataConfigured()) return;
+  try {
+    const serp = await googleSerp(query, {
+      location: "India",
+      gl: "in",
+      hl: "en",
+      planId,
+    });
+    const rows = serp.organic.map((result) => ({
+      title: result.title,
+      url: result.url,
+      content: result.snippet,
+    }));
+    if (serp.aiOverviewText) {
+      rows.push({
+        title: "Google AI Overview",
+        url: `https://www.google.com/search?q=${encodeURIComponent(query)}`,
+        content: serp.aiOverviewText,
+      });
+    }
+    research.results.push(...rows);
+    research.sources = mergeSources(
+      research.sources,
+      rows.map((result) => ({ title: result.title, url: result.url })),
+    );
+  } catch (error) {
+    console.warn(
+      "[WanderWise HasData SERP]",
+      error instanceof Error ? error.message : error,
+    );
+  }
 }
 
 async function researchHotels(queries: string[]): Promise<ResearchResult> {
@@ -438,6 +487,11 @@ export async function enrichHotels(
   try {
     const queries = hotelQueries(request, plan);
     const research = await researchHotels(queries);
+    await addHasDataResearch(
+      research,
+      `best hotels in ${plan.destination.name} price per night ${queries[0] ?? ""}`,
+      plan.id,
+    );
     if (!research.results.length) {
       return fallbackHotel("We couldn't find live hotel prices for this trip. Search on MakeMyTrip →");
     }
@@ -570,6 +624,13 @@ export async function enrichTransport(
     ];
 
     const research = await researchFor(queries, priority, fallback);
+    if (modes.includes("Train")) {
+      await addHasDataResearch(
+        research,
+        `${request.from ?? "India"} to ${plan.destination.name} train ticket fare`,
+        plan.id,
+      );
+    }
     if (!research.results.length) {
       return fallbackTransport("Live transport details are unavailable right now.");
     }
@@ -670,8 +731,37 @@ Use the source URL for bookingUrl and sourceUrl. Do not invent train numbers or 
     // only when a flight mode is relevant and both airports are known. The
     // response parser is marked unverified until a live probe is run.
     const hasDataFlights: Flight[] = [];
-    const fromAirport = resolveIata(request.from);
-    const toAirport = resolveIata(plan.destination.name);
+    let fromAirport = resolveIata(request.from);
+    let toAirport = resolveIata(plan.destination.name);
+    let airportNotes = [
+      airportGroundNote(request.from),
+      airportGroundNote(plan.destination.name),
+    ].filter((note): note is string => Boolean(note));
+    const dateNote =
+      request.startDate || plan.facts.startDate
+        ? ""
+        : `No trip dates were supplied, so the flight search used ${todayISO()} as a sample date.`;
+
+    // Unknown places use Gemini only as a code resolver; codes are validated
+    // against /^[A-Z]{3}$/ before any provider call.
+    if (
+      isHasDataConfigured() &&
+      modes.includes("Flight") &&
+      (!fromAirport || !toAirport) &&
+      request.from
+    ) {
+      const resolved = await resolveAirportsWithGemini(request.from, plan.destination.name);
+      if (resolved) {
+        fromAirport = fromAirport ?? resolved.fromCode;
+        toAirport = toAirport ?? resolved.toCode;
+        airportNotes = [
+          ...airportNotes,
+          resolved.fromGroundTransfer,
+          resolved.toGroundTransfer,
+        ].filter((note): note is string => Boolean(note));
+      }
+    }
+
     if (isHasDataConfigured() && modes.includes("Flight") && fromAirport && toAirport) {
       try {
         const outboundDate =
@@ -733,13 +823,15 @@ Use the source URL for bookingUrl and sourceUrl. Do not invent train numbers or 
       buses,
       flights: allFlights,
       live,
-      note: live
-        ? `Live options seen on ${todayISO()}. Confirm fares before booking.`
-        : "We couldn't find usable live transport options. Use the estimate below.",
+      note: `${
+        live
+          ? `Live options seen on ${todayISO()}. Confirm fares before booking.`
+          : "We couldn't find usable live transport options. Use the estimate below."
+      }${dateNote ? ` ${dateNote}` : ""}${airportNotes.length ? ` Airport transfers: ${Array.from(new Set(airportNotes)).join(" ")}` : ""}`,
       checkedAt: todayISO(),
       sources: allSources,
     };
-    setCached(key, result, CACHE_TTL_MS);
+    setCached(key, result, TRANSPORT_CACHE_TTL_MS);
     return result;
   } catch (error) {
     console.warn("[WanderWise enrich transport]", error instanceof Error ? error.message : error);

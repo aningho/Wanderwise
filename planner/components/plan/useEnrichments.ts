@@ -31,6 +31,7 @@ function useEnrichment<T>(
   kind: Kind,
   plan: TripPlan,
   request: TripRequest,
+  enabled = true,
 ): EnrichmentState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,6 +46,7 @@ function useEnrichment<T>(
   }, [plan, request]);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
     let active = true;
 
@@ -91,6 +93,7 @@ function useEnrichment<T>(
     request.health?.dietaryRestrictions,
     request.health?.allergies,
     reloadKey,
+    enabled,
   ]);
 
   function retry() {
@@ -102,10 +105,20 @@ function useEnrichment<T>(
   return { data, loading, error, retry };
 }
 
-export function useEnrichments(plan: TripPlan, request: TripRequest) {
-  const hotels = useEnrichment<HotelEnrichment>("hotels", plan, request);
-  const transport = useEnrichment<TransportEnrichment>("transport", plan, request);
-  const food = useEnrichment<FoodEnrichment>("food", plan, request);
-  const weather = useEnrichment<WeatherResult>("weather", plan, request);
+export function useEnrichments(
+  plan: TripPlan,
+  request: TripRequest,
+  expensiveEnabled = true,
+) {
+  const hotels = useEnrichment<HotelEnrichment>("hotels", plan, request, expensiveEnabled);
+  const transport = useEnrichment<TransportEnrichment>(
+    "transport",
+    plan,
+    request,
+    expensiveEnabled,
+  );
+  const food = useEnrichment<FoodEnrichment>("food", plan, request, expensiveEnabled);
+  // Weather is free; keep it eager so the day chips are ready.
+  const weather = useEnrichment<WeatherResult>("weather", plan, request, true);
   return { hotels, transport, food, weather };
 }

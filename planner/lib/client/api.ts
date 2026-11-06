@@ -10,6 +10,7 @@ import type {
   TransportEnrichment,
 } from "@/lib/schemas/enrichment";
 import type { WeatherResult } from "@/lib/schemas/weather";
+import type { TripIdeasResponse } from "@/lib/schemas/multiCity";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
 export type PlanResponse = {
@@ -146,6 +147,34 @@ export function runWeatherEnrichment(
   return postJson<WeatherResult>(
     "/api/enrich/weather",
     { request, plan },
+    signal,
+  );
+}
+
+export function runIdeas(
+  request: TripRequest,
+  plan: TripPlan,
+  signal?: AbortSignal,
+): Promise<TripIdeasResponse> {
+  return postJson<TripIdeasResponse>("/api/ideas", { request, plan }, signal);
+}
+
+export type QuickFacts = {
+  available: boolean;
+  text: string | null;
+  sources: Array<{ title: string; url: string }>;
+  checkedAt: string;
+  note: string | null;
+};
+
+export function runQuickFacts(
+  destination: string,
+  location?: string,
+  signal?: AbortSignal,
+): Promise<QuickFacts> {
+  return postJson<QuickFacts>(
+    "/api/enrich/quick-facts",
+    { destination, location },
     signal,
   );
 }

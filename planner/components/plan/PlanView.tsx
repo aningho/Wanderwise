@@ -10,6 +10,7 @@ import {
   BookmarkPlus,
   CalendarDays,
   Check,
+  CircleDollarSign,
   Clock,
   CloudRain,
   Copy,
@@ -31,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { runDiscover, runPlan, runWhatIf, surpriseRequest } from "@/lib/client/api";
+import { formatINR } from "@/lib/budget";
 import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
@@ -40,6 +42,11 @@ import {
   applyHotelChoice,
   applyTransportChoice,
 } from "@/lib/enrichmentBudget";
+import {
+  autoFixBudget,
+  calculateBudget,
+  type BudgetCandidate,
+} from "@/lib/budgetEngine";
 import { readSurpriseExcludes, writeSurpriseExcludes } from "@/lib/storage";
 import { saveTrip, type SavedTrip } from "@/lib/trips";
 import { cn, errorMessage } from "@/lib/utils";
@@ -52,7 +59,13 @@ import {
 } from "@/components/plan/EnrichmentSections";
 import { useEnrichments } from "@/components/plan/useEnrichments";
 import type { Hotel } from "@/lib/schemas/enrichment";
+import type { TripIdea } from "@/lib/schemas/multiCity";
+import { usePlannerStore } from "@/store/planner";
 import { DaySection } from "@/components/plan/DaySection";
+import { IdeasSection } from "@/components/plan/IdeasSection";
+import { QuickFactsCard } from "@/components/plan/QuickFactsCard";
+import { ItineraryChecks } from "@/components/plan/ItineraryChecks";
+import { validateItinerary } from "@/lib/itineraryValidation";
 import { BudgetSection } from "@/components/plan/BudgetSection";
 import {
   AccommodationSection,
@@ -81,12 +94,20 @@ function MultiCityRoute({ trip, plan }: { trip: SavedTrip; plan: TripPlan }) {
 
   const nightsLeft = Math.max(0, plan.facts.days);
   const evenShare = Math.max(1, Math.floor(nightsLeft / requested.length));
-  const stops = requested.map((stop, index) => {
+  const requestedStops = requested.map((stop, index) => {
     const isLast = index === requested.length - 1;
     const fallback = isLast ? Math.max(1, nightsLeft - evenShare * (requested.length - 1)) : evenShare;
     return { ...stop, nights: stop.nights ?? fallback };
   });
+  const stops = plan.stops?.length
+    ? plan.stops.map((stop) => ({
+        city: stop.city,
+        country: stop.country ?? "",
+        nights: stop.nights,
+      }))
+    : requestedStops;
   const totalNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
+  const legs = plan.legs ?? [];
 
   return (
     <PlanSection
@@ -97,23 +118,38 @@ function MultiCityRoute({ trip, plan }: { trip: SavedTrip; plan: TripPlan }) {
       className="mt-4"
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
-        {stops.map((stop, index) => (
-          <div key={`${stop.city}-${index}`} className="flex min-w-0 flex-1 items-center gap-2">
-            <div className="min-w-0 flex-1 rounded-2xl border border-border bg-white/45 p-3">
-              <p className="text-[9px] font-bold uppercase tracking-wide text-muted">Stop {index + 1}</p>
-              <p className="mt-0.5 truncate text-sm font-bold text-ink">{stop.city}</p>
-              <p className="text-[10px] text-muted">
-                {stop.country || "Country not set"} · {stop.nights} night{stop.nights === 1 ? "" : "s"}
-              </p>
-            </div>
-            {index < stops.length - 1 ? (
-              <div className="flex shrink-0 flex-col items-center px-0.5 text-muted">
-                <span className="text-[9px] font-semibold">→</span>
-                <span className="text-[8px]">leg</span>
+        {stops.map((stop, index) => {
+          const leg = legs.find(
+            (item) =>
+              item.from.toLowerCase() === stop.city.toLowerCase() &&
+              (index < stops.length - 1
+                ? item.to.toLowerCase() === stops[index + 1].city.toLowerCase()
+                : true),
+          );
+          return (
+            <div key={`${stop.city}-${index}`} className="flex min-w-0 flex-1 items-center gap-2">
+              <div className="min-w-0 flex-1 rounded-2xl border border-border bg-white/45 p-3">
+                <p className="text-[9px] font-bold uppercase tracking-wide text-muted">Stop {index + 1}</p>
+                <p className="mt-0.5 truncate text-sm font-bold text-ink">{stop.city}</p>
+                <p className="text-[10px] text-muted">
+                  {stop.country || "Country not set"} · {stop.nights} night{stop.nights === 1 ? "" : "s"}
+                </p>
+                {leg ? (
+                  <p className="mt-1 text-[9px] leading-relaxed text-muted">
+                    → {leg.mode} · {leg.duration}
+                    {leg.cost.amount > 0 ? ` · ${formatINR(leg.cost.amount)}` : ""}
+                  </p>
+                ) : null}
               </div>
-            ) : null}
-          </div>
-        ))}
+              {index < stops.length - 1 ? (
+                <div className="flex shrink-0 flex-col items-center px-0.5 text-muted">
+                  <span className="text-[9px] font-semibold">→</span>
+                  <span className="text-[8px]">leg</span>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-muted">
         {totalNights > plan.facts.days
@@ -127,6 +163,7 @@ function MultiCityRoute({ trip, plan }: { trip: SavedTrip; plan: TripPlan }) {
 const NAV_ITEMS = [
   { id: "summary", label: "Summary" },
   { id: "route", label: "Route" },
+  { id: "currency", label: "Currencies" },
   { id: "assumptions", label: "Assumptions" },
   { id: "itinerary", label: "Day by day" },
   { id: "whatif", label: "What-if" },
@@ -142,6 +179,7 @@ const NAV_ITEMS = [
   { id: "backup", label: "Backups" },
   { id: "map", label: "Map" },
   { id: "booking", label: "Booking help" },
+  { id: "ideas", label: "Other ideas" },
   { id: "sources", label: "Sources" },
 ];
 
@@ -164,6 +202,8 @@ export function PlanView({
 }) {
   const plan = trip.plan;
   const router = useRouter();
+  const setRequest = usePlannerStore((state) => state.setRequest);
+  const setTab = usePlannerStore((state) => state.setTab);
   const { user, loading: authLoading } = useAuth();
   const [changed, setChanged] = useState<string[]>([]);
   const [whatIfNotes, setWhatIfNotes] = useState("");
@@ -172,13 +212,42 @@ export function PlanView({
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
+  const [strictFixNote, setStrictFixNote] = useState("");
+  const [strictWhatIfWarning, setStrictWhatIfWarning] = useState("");
+  const [detailsVisible, setDetailsVisible] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
   const [selectedHotelName, setSelectedHotelName] = useState<string | null>(null);
   const [selectedTransportId, setSelectedTransportId] = useState<string | null>(null);
   const [foodApplied, setFoodApplied] = useState(false);
   const actionController = useRef<AbortController | null>(null);
   const quickController = useRef<AbortController | null>(null);
   const appliedHotelRef = useRef(false);
-  const enrichments = useEnrichments(plan, trip.request);
+  const strictFixRef = useRef<string | null>(null);
+  const enrichments = useEnrichments(
+    plan,
+    trip.request,
+    detailsVisible || Boolean(trip.request.strictBudget),
+  );
+
+  useEffect(() => {
+    const node = detailsRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      const timer = window.setTimeout(() => setDetailsVisible(true), 0);
+      return () => window.clearTimeout(timer);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setDetailsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "400px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
   const hotelOptions = enrichments.hotels.data?.hotels ?? [];
   const preferredHotel = hotelOptions[1];
@@ -241,14 +310,153 @@ export function PlanView({
     setFoodApplied(true);
   }
 
+  // Strict-budget auto-fix: use only choices already returned by the live
+  // providers. The order is food → hotel → transport so the cheapest wins first.
+  useEffect(() => {
+    if (!trip.request.strictBudget || strictFixRef.current === plan.id) return;
+    const summary = calculateBudget(plan, { strict: true });
+    if (summary.status !== "over" || !summary.cap) return;
+
+    const candidates: BudgetCandidate[] = [];
+    const travellers = Math.max(1, plan.facts.travellers);
+
+    const food = enrichments.food.data;
+    if (food?.days.length) {
+      const foodPerPerson = food.days.reduce((sum, day) => {
+        const prices = [
+          day.breakfast?.typicalPrice,
+          day.lunch?.typicalPrice,
+          day.dinner?.typicalPrice,
+          day.snacks?.typicalPrice,
+        ].filter((price): price is number => typeof price === "number" && price > 0);
+        return sum + (prices.length ? Math.min(...prices) : 0);
+      }, 0);
+      if (foodPerPerson > 0) {
+        candidates.push({
+          label: "cheaper food",
+          plan: applyFoodChoice(plan, foodPerPerson * travellers),
+        });
+      }
+    }
+
+    const hotels = (enrichments.hotels.data?.hotels ?? [])
+      .filter((hotel) => hotel.priceStatus !== "na" && hotel.pricePerNight !== null)
+      .sort((a, b) => (a.pricePerNight ?? 0) - (b.pricePerNight ?? 0));
+    for (const hotel of hotels.slice(0, 2)) {
+      candidates.push({ label: `hotel ${hotel.name}`, plan: applyHotelChoice(plan, hotel) });
+    }
+
+    const transport = enrichments.transport.data;
+    if (transport) {
+      const options: Array<{
+        label: string;
+        fare: number;
+        priceStatus: "found" | "estimate" | "na";
+        direction: "outbound" | "return";
+      }> = [];
+      for (const train of transport.trains) {
+        const fare = train.fares
+          .map((item) => item.price)
+          .filter((price): price is number => price !== null)
+          .sort((a, b) => a - b)[0];
+        if (fare !== undefined) {
+          options.push({ label: train.name, fare, priceStatus: train.priceStatus, direction: train.direction });
+        }
+      }
+      for (const bus of transport.buses) {
+        if (bus.fare !== null) {
+          options.push({ label: bus.operator, fare: bus.fare, priceStatus: bus.priceStatus, direction: bus.direction });
+        }
+      }
+      for (const flight of transport.flights) {
+        if (flight.fare !== null) {
+          options.push({ label: flight.airline, fare: flight.fare, priceStatus: flight.priceStatus, direction: flight.direction });
+        }
+      }
+      options
+        .sort((a, b) => a.fare - b.fare)
+        .slice(0, 3)
+        .forEach((option) => {
+          candidates.push({
+            label: option.label,
+            plan: applyTransportChoice(plan, option),
+          });
+        });
+    }
+
+    if (!candidates.length) return;
+    const fixed = autoFixBudget(plan, candidates, { strict: true, maxRounds: 3 });
+    if (fixed.summary.totalGroup >= summary.totalGroup) return;
+
+    const timer = window.setTimeout(() => {
+      strictFixRef.current = plan.id;
+      setStrictFixNote(
+        fixed.fitted
+          ? `Strict budget: switched to cheaper live options (${fixed.rounds} change${fixed.rounds === 1 ? "" : "s"}).`
+          : `Strict budget: we found ${formatINR(fixed.summary.totalGroup)} as the cheapest available choice, but it is still over.`,
+      );
+      onPlanChange(fixed.plan);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [plan, enrichments.food.data, enrichments.hotels.data, enrichments.transport.data, onPlanChange, trip.request.strictBudget]);
+
   const allSources = [...plan.sources, ...plan.safety.sources].filter(
     (source, index, list) => list.findIndex((item) => item.url === source.url) === index,
   );
+  const weatherByDate = Object.fromEntries(
+    (enrichments.weather.data?.days ?? []).map((day) => [day.date, day]),
+  );
+  const itineraryWarnings = validateItinerary(plan, {
+    pace: trip.request.pace,
+    weatherByDate,
+  });
 
   function handleWhatIf(updatedPlan: TripPlan, updatedChanged: string[], notes: string) {
+    const strictSummary = calculateBudget(updatedPlan, { strict: true });
+    if (trip.request.strictBudget && strictSummary.status === "over") {
+      setStrictWhatIfWarning(
+        `This change would put the trip over the strict budget by ${formatINR(strictSummary.overBy)}. Try a cheaper option, remove a day/stop, or raise the budget.`,
+      );
+    } else {
+      setStrictWhatIfWarning("");
+    }
     onPlanChange(updatedPlan);
     setChanged(updatedChanged);
     setWhatIfNotes(notes);
+  }
+
+  function raiseStrictBudget() {
+    const summary = calculateBudget(plan, { strict: true });
+    const used =
+      summary.targetMode === "per_person" ? summary.totalPerPerson : summary.totalGroup;
+    const target = Math.max(1, Math.ceil(used));
+    onPlanChange({
+      ...plan,
+      budget: {
+        ...plan.budget,
+        target,
+        targetMode: summary.targetMode ?? "total",
+        status: "within",
+        overBy: null,
+      },
+    });
+    setStrictFixNote(`Strict budget cap raised to ${formatINR(target)}.`);
+  }
+
+  function planIdea(idea: TripIdea) {
+    setRequest({
+      ...trip.request,
+      mode: "plan",
+      travelType: "Multi-City",
+      to: undefined,
+      stops: idea.stops.map((stop) => ({
+        city: stop.city,
+        country: stop.country ?? undefined,
+        nights: stop.nights,
+      })),
+    });
+    setTab("plan");
+    router.push("/planner");
   }
 
   async function quickWhatIf(change: string) {
@@ -517,6 +725,13 @@ export function PlanView({
           <p className="mt-1 text-xs leading-relaxed text-ink">{plan.destination.whyChosen}</p>
         </div>
 
+        <QuickFactsCard
+          destination={plan.destination.name}
+          location={[plan.destination.region, plan.destination.country]
+            .filter(Boolean)
+            .join(", ")}
+        />
+
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
             { icon: CalendarDays, label: "Dates", value: formatDateRange(plan.facts.startDate, plan.facts.endDate) },
@@ -536,6 +751,36 @@ export function PlanView({
       </header>
 
       <MultiCityRoute trip={trip} plan={plan} />
+
+      {plan.exchangeRates?.length ? (
+        <PlanSection
+          id="currency"
+          title="Currencies & exchange rates"
+          subtitle="Rates are fetched from Frankfurter and shown with the date received."
+          icon={CircleDollarSign}
+          className="mt-4"
+        >
+          <div className="grid gap-2 sm:grid-cols-3">
+            {plan.exchangeRates.map((rate) => (
+              <div key={rate.currency} className="rounded-2xl bg-white/45 p-3">
+                <p className="text-[9px] font-bold uppercase tracking-wide text-muted">
+                  {rate.country}
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-ink">{rate.currency}</p>
+                <p className="text-[11px] text-muted">
+                  1 {rate.currency} = {formatINR(rate.rateToInr)}
+                </p>
+                <p className="mt-0.5 text-[9px] text-muted">
+                  Rate date {rate.date} · {rate.source}
+                </p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-[10px] text-muted">
+            Exchange rates change daily. Confirm with your bank or card provider before paying.
+          </p>
+        </PlanSection>
+      ) : null}
 
       {actionError ? (
         <div
@@ -625,7 +870,11 @@ export function PlanView({
             )}
           </PlanSection>
 
-          <WhatIfPanel plan={plan} onUpdated={handleWhatIf} />
+          <WhatIfPanel
+            plan={plan}
+            onUpdated={handleWhatIf}
+            weatherByDate={weatherByDate}
+          />
 
           <DaySection
             plan={plan}
@@ -633,34 +882,45 @@ export function PlanView({
             onPlanChange={onPlanChange}
             hotelName={chosenHotel?.name ?? null}
             foodByDay={foodByDay}
-            weatherByDate={Object.fromEntries(
-              (enrichments.weather.data?.days ?? []).map((day) => [day.date, day]),
-            )}
+            weatherByDate={weatherByDate}
             weatherNote={enrichments.weather.data?.note ?? null}
           />
+          <ItineraryChecks warnings={itineraryWarnings} />
           <TransportSection plan={plan} />
-          <LiveTransportSection
-            state={enrichments.transport}
-            request={trip.request}
-            plan={plan}
-            selectedId={selectedTransportId}
-            onChoose={chooseTransport}
-          />
-          <AccommodationSection plan={plan} />
-          <HotelDetailsSection
-            state={enrichments.hotels}
-            plan={plan}
-            selectedName={selectedHotelName}
-            onChoose={chooseHotel}
-          />
-          <FoodSection plan={plan} />
-          <LiveFoodSection
-            state={enrichments.food}
-            plan={plan}
-            request={trip.request}
-            onUseFood={useFoodEstimate}
-            foodApplied={foodApplied}
-          />
+          <div ref={detailsRef} className="space-y-4">
+            <LiveTransportSection
+              state={enrichments.transport}
+              request={trip.request}
+              plan={plan}
+              selectedId={selectedTransportId}
+              onChoose={chooseTransport}
+            />
+            <AccommodationSection plan={plan} />
+            <HotelDetailsSection
+              state={enrichments.hotels}
+              plan={plan}
+              selectedName={selectedHotelName}
+              onChoose={chooseHotel}
+            />
+            <FoodSection plan={plan} />
+            <LiveFoodSection
+              state={enrichments.food}
+              plan={plan}
+              request={trip.request}
+              onUseFood={useFoodEstimate}
+              foodApplied={foodApplied}
+            />
+          </div>
+          {strictWhatIfWarning ? (
+            <div className="rounded-2xl border border-amber-300/70 bg-amber-50/80 p-3 text-[11px] leading-relaxed text-amber-900">
+              {strictWhatIfWarning}
+            </div>
+          ) : null}
+          {strictFixNote ? (
+            <div className="rounded-2xl border border-emerald-300/60 bg-emerald-50/70 p-3 text-[11px] leading-relaxed text-emerald-900">
+              {strictFixNote}
+            </div>
+          ) : null}
           <BudgetSection
             plan={plan}
             onPlanChange={onPlanChange}
@@ -668,6 +928,7 @@ export function PlanView({
             whatIfLoading={quickLoading}
             whatIfError={quickError}
             strictBudget={Boolean(trip.request.strictBudget)}
+            onRaiseBudget={raiseStrictBudget}
           />
           <SafetySection plan={plan} />
           <Checklist
@@ -734,6 +995,8 @@ export function PlanView({
               always completed outside WanderWise.
             </p>
           </PlanSection>
+
+          <IdeasSection plan={plan} request={trip.request} onPlanIdea={planIdea} />
 
           <PlanSection
             id="sources"

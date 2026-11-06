@@ -23,9 +23,39 @@ export async function POST(request: Request) {
 
   const { request: tripRequest, exclude, seed } = parsed.data;
 
+  const strictCap =
+    tripRequest.strictBudget && tripRequest.budget
+      ? tripRequest.budget
+      : null;
+
+  function withinStrictBudget<T extends { estimatedCost: {
+    lowTotal: { amount: number };
+    lowPerPerson: { amount: number };
+  } }>(recommendation: T): boolean {
+    if (!strictCap) return true;
+    const cost =
+      tripRequest.budgetMode === "per_person"
+        ? recommendation.estimatedCost.lowPerPerson.amount
+        : recommendation.estimatedCost.lowTotal.amount;
+    return cost <= strictCap;
+  }
+
   if (isMockMode()) {
     const result = generateMockDiscover(tripRequest, { exclude, seed });
-    return NextResponse.json(result, { headers: NO_STORE });
+    const recommendations = result.recommendations.filter(withinStrictBudget);
+    return NextResponse.json(
+      {
+        ...result,
+        recommendations,
+        assumptions: strictCap
+          ? [
+              ...result.assumptions,
+              "Strict budget is on; destinations whose lowest feasible estimate is over your cap were removed.",
+            ]
+          : result.assumptions,
+      },
+      { headers: NO_STORE },
+    );
   }
 
   try {
@@ -48,8 +78,19 @@ export async function POST(request: Request) {
       sources: ai.sources,
     };
 
+    const recommendations = strictCap
+      ? content.recommendations.filter(withinStrictBudget)
+      : content.recommendations;
+
     const result: DiscoverResult = {
       ...content,
+      recommendations,
+      assumptions: strictCap
+        ? [
+            ...content.assumptions,
+            "Strict budget is on; destinations whose lowest feasible estimate is over your cap were removed.",
+          ]
+        : content.assumptions,
       generatedAt: new Date().toISOString(),
       mock: false,
     };

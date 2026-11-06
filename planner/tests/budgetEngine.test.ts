@@ -50,10 +50,43 @@ describe("calculateBudget", () => {
   });
 
   it("handles exactly on budget", () => {
-    const plan = planWithBudget(10_000, "total", [["Food", 10_000]]);
+    const plan = planWithBudget(11_000, "total", [["Food", 10_000]]);
     const summary = calculateBudget(plan, { strict: false });
     expect(summary.totalGroup).toBe(11_000);
-    expect(summary.status).toBe("over");
+    expect(summary.status).toBe("within");
+    expect(summary.remaining).toBe(0);
+  });
+
+  it("handles a multi-city budget with several lines", () => {
+    const plan = planWithBudget(60_000, "total", [
+      ["Transport", 12_000],
+      ["Accommodation", 20_000],
+      ["Food", 8_000],
+      ["Activities", 5_000],
+    ]);
+    plan.stops = [
+      {
+        city: "Jaipur",
+        country: "India",
+        nights: 2,
+        startDate: "2026-12-10",
+        endDate: "2026-12-11",
+        lat: null,
+        lng: null,
+      },
+      {
+        city: "Udaipur",
+        country: "India",
+        nights: 2,
+        startDate: "2026-12-12",
+        endDate: "2026-12-13",
+        lat: null,
+        lng: null,
+      },
+    ];
+    const summary = calculateBudget(plan, { strict: true });
+    expect(summary.lines).toHaveLength(4);
+    expect(summary.status).toBe("within");
   });
 
   it("respects a per-person target", () => {

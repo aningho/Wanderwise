@@ -222,27 +222,30 @@ These are the choices I made where the brief left room. Change any of them freel
   tolerantly, and `scripts/probe-hasdata.ts` is the verification step. Until it is run with a
   real key, treat flight output as best-effort and keep Tavily as the fallback. There was no
   key in this workspace, so no live probe was possible.
-- **HasData is wired only into the transport flight list for now.** The provider also exposes
-  SERP and AI Overview helpers, but hotel prices, train fares and the “Google quick summary”
-  card still need their own provider-to-prompt/UI wiring.
+- **HasData is now used in hotels, trains, flights and quick facts.** Hotel and train enrichment
+  add one SERP Light call to the Tavily research; transport adds one Google Flights call when
+  both IATA codes resolve; the quick-facts card uses SERP + AI Overview only when a pageToken is
+  returned. All remain optional and fall back to Tavily/NA.
 - **Hotel research is open-web + travel-site in parallel.** The old “MakeMyTrip first” rule is
   gone. Results are merged by URL, hotels are de-duplicated by name+area, cheapest usable price
   sorts first, and “Also check on” links are derived only from other real search result URLs.
 - **Multi-city is limited to 6 stops.** The form, request/plan schemas, route overview and prompt
-  support stops and legs, but the generation is still one structured call. The requested
-  skeleton-then-parallel-per-city pipeline and the `/api/ideas` “same time” section were not
-  implemented in this pass. Visa/currency/exchange-rate enrichment is also still prompt-only.
+  support stops and legs. Generation is now two rounds: a route skeleton, then parallel per-city
+  day calls plus one non-itinerary meta call. If a city/meta call fails, the route falls back to
+  the legacy single structured call. Stops are geocoded for the numbered Leaflet route.
+  Multi-country visa notes remain research-dependent; Frankfurter supplies dated INR rates.
 - **Strict budget is code-calculated and unit-tested**, with a 5% reserve and zero shopping in
-  strict mode. The auto-fix helper is not yet automatically applied to the live plan; the UI
-  shows the badge/progress and quick-fix actions. Discover/Surprise strict filtering is not
-  wired.
-- **Weather uses Open-Meteo only.** The cache is 6 hours and the API’s 16-day window is enforced.
-  Out-of-window dates return an honest empty/typical note; there is no search-based typical
-  weather fetcher yet. Weather chips and prompt guidance are live, but the TypeScript
-  `validateItinerary` correction loop and weather-aware What-if are not complete.
-- **Transport comparison cards and mode switching are live**, but train and flight still share
-  one endpoint, so the requested separate lazy skeletons and per-leg multi-city accordion are
-  still pending.
+  strict mode. The live plan automatically tries cheaper food, hotel and transport choices (three
+  rounds). Discover/Surprise filter out over-cap destinations, What-if shows a strict warning, and
+  the over-budget panel offers all three actions.
+- **Weather uses Open-Meteo plus a search-based typical fallback.** The cache is 6 hours. Dates
+  outside its 16-day window use Tavily + Gemini to extract typical monthly values and are labelled
+  “Typical weather, not a forecast”. The TypeScript `validateItinerary` checker sends one targeted
+  Gemini day correction for hard errors; remaining warnings stay visible.
+- **Transport comparison cards and mode switching are live**, and the whole provider bundle is
+  viewport-lazy. Train and flight still share one transport endpoint, so separate lazy skeletons
+  and the per-leg multi-city accordion remain pending. Car is omitted because no provider car-fare
+  source is integrated.
 - **Simple mode resets once via `wanderwise:formMode:v2`.** The old `wanderwise:advanced` value
   is deliberately ignored, then the new choice is remembered.
 
