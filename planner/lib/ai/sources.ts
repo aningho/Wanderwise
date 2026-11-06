@@ -4,11 +4,23 @@ import type { Source } from "@/lib/schemas/plan";
  * Edit these lists in one place. The priority source is tried first; the
  * fallback list is used only when the priority batch has no useful results.
  */
+/**
+ * Hotel research uses the whole web first, plus these travel sites in parallel.
+ * Add or remove sites here; no hotel depends on MakeMyTrip alone.
+ */
+export const HOTEL_TRAVEL_SITES = [
+  "makemytrip.com",
+  "booking.com",
+  "agoda.com",
+  "goibibo.com",
+  "tripadvisor.in",
+  "oyorooms.com",
+  "trivago.in",
+  "expedia.com",
+  "hostelworld.com",
+] as const;
+
 export const ENRICHMENT_DOMAINS = {
-  hotels: {
-    priority: ["makemytrip.com"],
-    fallback: ["booking.com", "goibibo.com", "tripadvisor.in"],
-  },
   trains: {
     priority: ["makemytrip.com"],
     fallback: ["ixigo.com", "confirmtkt.com", "railyatri.in", "indianrail.gov.in"],
@@ -67,4 +79,18 @@ export function categoryBookingUrl(
   mode: "hotels" | "trains" | "buses" | "flights",
 ): string {
   return MAKEMYTRIP_LINKS[mode];
+}
+
+/** A safe, non-deep search page for a provider we do not know how to link into. */
+export function safeHotelSearchUrl(site?: string): string {
+  const host = site?.toLowerCase() ?? "";
+  if (host.includes("booking.com")) return "https://www.booking.com/";
+  if (host.includes("agoda")) return "https://www.agoda.com/";
+  if (host.includes("goibibo")) return "https://www.goibibo.com/hotels/";
+  if (host.includes("tripadvisor")) return "https://www.tripadvisor.in/Hotels";
+  if (host.includes("oyorooms")) return "https://www.oyorooms.com/";
+  if (host.includes("trivago")) return "https://www.trivago.in/";
+  if (host.includes("expedia")) return "https://www.expedia.co.in/";
+  if (host.includes("hostelworld")) return "https://www.hostelworld.com/";
+  return MAKEMYTRIP_LINKS.hotels;
 }

@@ -71,13 +71,17 @@ export function clearSurpriseExcludes(): void {
   if (storageAvailable()) window.localStorage.removeItem(SURPRISE_EXCLUDES_KEY);
 }
 
-export function readStoredAdvanced(): boolean | null {
+const FORM_MODE_KEY = "wanderwise:formMode:v2";
+
+export function readStoredFormMode(): boolean | null {
   if (!storageAvailable()) return null;
-  const value = window.localStorage.getItem("wanderwise:advanced");
-  return value === null ? null : value === "true";
+  const value = window.localStorage.getItem(FORM_MODE_KEY);
+  if (value === "advanced") return true;
+  if (value === "simple") return false;
+  return null;
 }
 
-export function writeStoredAdvanced(value: boolean): void {
+export function writeStoredFormMode(advanced: boolean): void {
   if (!storageAvailable()) return;
-  window.localStorage.setItem("wanderwise:advanced", String(value));
+  window.localStorage.setItem(FORM_MODE_KEY, advanced ? "advanced" : "simple");
 }

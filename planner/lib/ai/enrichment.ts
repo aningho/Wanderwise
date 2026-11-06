@@ -4,11 +4,14 @@ import { generateStructured, isMockMode } from "@/lib/ai/gemini";
 import {
   categoryBookingUrl,
   ENRICHMENT_DOMAINS,
+  HOTEL_TRAVEL_SITES,
   mergeSources,
   sourceNameFor,
 } from "@/lib/ai/sources";
 import { todayISO } from "@/lib/dates";
 import { safeHttpUrl } from "@/lib/format";
+import { googleFlights, isHasDataConfigured } from "@/lib/providers/hasdata";
+import { resolveIata } from "@/lib/providers/iata";
 import {
   foodAiSchema,
   hotelAiSchema,
@@ -82,7 +85,62 @@ function hotelQueries(request: TripRequest, plan: TripPlan): string[] {
     perNight
       ? `hotels in ${destination} under ₹${perNight} per night ${month}`
       : `best hotels in ${destination} ${month} price per night reviews`,
+    `${destination} hotels near the main attraction or city centre ${month}`,
+    `${destination} ${style || "hostel OR homestay"} price per night ${month}`,
   ];
+}
+
+async function researchHotels(queries: string[]): Promise<ResearchResult> {
+  const [openWeb, travelSites] = await Promise.all([
+    searchTavily(queries.slice(0, 2), {
+      maxResults: MAX_RESULTS,
+      ttlMs: ENRICHMENT_TAVILY_TTL_MS,
+    }),
+    searchTavily(queries.slice(2), {
+      includeDomains: [...HOTEL_TRAVEL_SITES],
+      maxResults: MAX_RESULTS,
+      ttlMs: ENRICHMENT_TAVILY_TTL_MS,
+    }),
+  ]);
+
+  let results = uniqueResults([...openWeb.results, ...travelSites.results]);
+  let sources = mergeSources(openWeb.sources, travelSites.sources);
+
+  const totalContent = results.reduce((sum, result) => sum + result.content.length, 0);
+  if (results.length && totalContent < 2200) {
+    try {
+      const extracted = await extractTavily(
+        results.slice(0, 3).map((result) => result.url),
+        { query: queries[0], ttlMs: ENRICHMENT_TAVILY_TTL_MS },
+      );
+      for (const extra of extracted) {
+        const existing = results.find((result) => result.url === extra.url);
+        if (existing) {
+          existing.content = `${existing.content}\n${extra.content}`.slice(0, 6000);
+        } else {
+          results.push({
+            title: sourceNameFor(extra.url),
+            url: extra.url,
+            content: extra.content,
+          });
+        }
+      }
+      results = uniqueResults(results);
+      sources = mergeSources(
+        sources,
+        results.map((result) => ({ title: result.title, url: result.url })),
+      );
+    } catch {
+      // Search snippets are still usable.
+    }
+  }
+
+  return {
+    queries: [...openWeb.queries, ...travelSites.queries],
+    results,
+    sources,
+    searchedAt: new Date().toISOString(),
+  };
 }
 
 function transportQueries(request: TripRequest, plan: TripPlan): string[] {
@@ -379,11 +437,7 @@ export async function enrichHotels(
 
   try {
     const queries = hotelQueries(request, plan);
-    const research = await researchFor(
-      queries,
-      ENRICHMENT_DOMAINS.hotels.priority,
-      ENRICHMENT_DOMAINS.hotels.fallback,
-    );
+    const research = await researchHotels(queries);
     if (!research.results.length) {
       return fallbackHotel("We couldn't find live hotel prices for this trip. Search on MakeMyTrip →");
     }
@@ -394,12 +448,15 @@ export async function enrichHotels(
           schema: hotelAiSchema,
           systemPrompt: `${RULES}
 
-You are filling the hotel section of a travel plan. Return up to 3 real hotels from the research.
-For each hotel include the name, stars (1-5 or null), guestRating, reviewCount, area,
-pricePerNight, totalForStay (pricePerNight × ${nightsFor(plan)} nights), priceStatus,
-amenities, 2-3 reviewHighlights prefixed "Pro:" or "Con:", bookingUrl, sourceName,
-sourceUrl and checkedAt. If a price or field is absent, use null/"NA"; never guess.
-Use the source's own URL for bookingUrl. Do not invent a MakeMyTrip deep link.`,
+You are filling the hotel section of a travel plan. Return up to 3 real hotels from the
+open-web and travel-site research. Rank them by budget fit, accommodation style, location,
+rating and the planned places. For each hotel include the name, stars (1-5 or null),
+guestRating, reviewCount, area, pricePerNight, totalForStay (pricePerNight × ${nightsFor(plan)}
+nights), priceStatus, amenities, 2-3 reviewHighlights prefixed "Pro:" or "Con:", bookingUrl,
+sourceName, sourceUrl and checkedAt. Use the cheapest reliable source you actually found as
+the main source. If the same hotel appears on other sites, list those real URLs in
+alsoFoundOn. If a price or field is absent, use null/"NA"; never guess. Use the source's own
+URL for bookingUrl. Do not invent deep links.`,
           payload: { ...basePayload(request, plan), nights: nightsFor(plan) },
           research,
           maxOutputTokens: 2600,
@@ -408,13 +465,24 @@ Use the source's own URL for bookingUrl. Do not invent a MakeMyTrip deep link.`,
       GEMINI_TIMEOUT_MS,
     );
 
-    const hotels: Hotel[] = ai.data.hotels
+    const mapped = ai.data.hotels
       .filter((hotel) => grounded(hotel.name, research))
       .map((hotel) => {
         const source = sourceDetails(research, hotel.sourceUrl);
         if (!source) return null;
         const price = mapMoney(hotel.pricePerNight);
         const status = priceStatusFor(hotel.priceStatus, price);
+        const alsoFoundOn = research.results
+          .filter(
+            (result) =>
+              result.url !== source.sourceUrl &&
+              result.content.toLowerCase().includes(hotel.name.toLowerCase()),
+          )
+          .map((result) => ({
+            name: sourceNameFor(result.url),
+            url: result.url,
+          }))
+          .slice(0, 4);
         return {
           ...hotel,
           stars:
@@ -430,12 +498,28 @@ Use the source's own URL for bookingUrl. Do not invent a MakeMyTrip deep link.`,
           amenities: hotel.amenities.slice(0, 6),
           reviewHighlights: hotel.reviewHighlights.slice(0, 3),
           bookingUrl: bookingFor(source.sourceUrl, "hotels"),
+          alsoFoundOn,
           sourceName: source.sourceName,
           sourceUrl: source.sourceUrl,
           checkedAt: todayISO(),
         } satisfies Hotel;
       })
-      .filter((hotel) => hotel !== null)
+      .filter((hotel) => hotel !== null);
+
+    const seen = new Set<string>();
+    const hotels = mapped
+      .filter((hotel) => {
+        const key = `${hotel.name.toLowerCase()}|${(hotel.area ?? "").toLowerCase()}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort(
+        (a, b) =>
+          (a.pricePerNight ?? Number.POSITIVE_INFINITY) -
+            (b.pricePerNight ?? Number.POSITIVE_INFINITY) ||
+          (b.guestRating ?? 0) - (a.guestRating ?? 0),
+      )
       .slice(0, 3) as Hotel[];
 
     const result: HotelEnrichment = {
@@ -582,17 +666,78 @@ Use the source URL for bookingUrl and sourceUrl. Do not invent train numbers or 
       .filter((flight) => flight !== null)
       .slice(0, 3) as Flight[];
 
-    const live = trains.length + buses.length + flights.length > 0;
+    // HasData Google Flights is an optional extra. It costs credits, so it runs
+    // only when a flight mode is relevant and both airports are known. The
+    // response parser is marked unverified until a live probe is run.
+    const hasDataFlights: Flight[] = [];
+    const fromAirport = resolveIata(request.from);
+    const toAirport = resolveIata(plan.destination.name);
+    if (isHasDataConfigured() && modes.includes("Flight") && fromAirport && toAirport) {
+      try {
+        const outboundDate =
+          request.startDate ?? plan.facts.startDate ?? todayISO();
+        const flightResult = await googleFlights({
+          departureId: fromAirport,
+          arrivalId: toAirport,
+          outboundDate,
+          returnDate:
+            request.travelType === "Round Trip"
+              ? request.endDate ?? plan.facts.endDate ?? undefined
+              : undefined,
+          type: request.travelType === "Round Trip" ? "roundTrip" : "oneWay",
+          planId: plan.id,
+        });
+        for (const flight of flightResult.flights) {
+          hasDataFlights.push({
+            airline: flight.airline,
+            flightNumber: flight.flightNumber,
+            departure: flight.departure,
+            arrival: flight.arrival,
+            duration: flight.duration,
+            stops: flight.stops,
+            fare: flight.fare,
+            bookingUrl: flight.bookingUrl,
+            direction: "outbound",
+            priceStatus: flight.fare === null ? "na" : "found",
+            sourceName: "Google Flights via HasData",
+            sourceUrl: "https://www.google.com/travel/flights",
+            checkedAt: todayISO(),
+          });
+        }
+      } catch (error) {
+        console.warn(
+          "[WanderWise HasData flights]",
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
+
+    const seenFlights = new Set<string>();
+    const allFlights = [...hasDataFlights, ...flights]
+      .filter((flight) => {
+        const key = `${flight.airline}|${flight.flightNumber ?? ""}`.toLowerCase();
+        if (seenFlights.has(key)) return false;
+        seenFlights.add(key);
+        return true;
+      })
+      .slice(0, 3);
+    const allSources = hasDataFlights.length
+      ? mergeSources(research.sources, [
+          { title: "Google Flights via HasData", url: "https://www.google.com/travel/flights" },
+        ])
+      : research.sources;
+
+    const live = trains.length + buses.length + allFlights.length > 0;
     const result: TransportEnrichment = {
       trains,
       buses,
-      flights,
+      flights: allFlights,
       live,
       note: live
         ? `Live options seen on ${todayISO()}. Confirm fares before booking.`
         : "We couldn't find usable live transport options. Use the estimate below.",
       checkedAt: todayISO(),
-      sources: research.sources,
+      sources: allSources,
     };
     setCached(key, result, CACHE_TTL_MS);
     return result;

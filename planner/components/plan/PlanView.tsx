@@ -18,6 +18,7 @@ import {
   Map as MapIcon,
   MapPin,
   Printer,
+  Route,
   RefreshCw,
   Share2,
   Shuffle,
@@ -74,8 +75,58 @@ const PlanMap = dynamic(() => import("@/components/plan/PlanMap"), {
   ),
 });
 
+function MultiCityRoute({ trip, plan }: { trip: SavedTrip; plan: TripPlan }) {
+  const requested = trip.request.stops ?? [];
+  if (requested.length < 2) return null;
+
+  const nightsLeft = Math.max(0, plan.facts.days);
+  const evenShare = Math.max(1, Math.floor(nightsLeft / requested.length));
+  const stops = requested.map((stop, index) => {
+    const isLast = index === requested.length - 1;
+    const fallback = isLast ? Math.max(1, nightsLeft - evenShare * (requested.length - 1)) : evenShare;
+    return { ...stop, nights: stop.nights ?? fallback };
+  });
+  const totalNights = stops.reduce((sum, stop) => sum + stop.nights, 0);
+
+  return (
+    <PlanSection
+      id="route"
+      title="Route overview"
+      subtitle="Stops in order, with the nights planned at each place."
+      icon={Route}
+      className="mt-4"
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-stretch">
+        {stops.map((stop, index) => (
+          <div key={`${stop.city}-${index}`} className="flex min-w-0 flex-1 items-center gap-2">
+            <div className="min-w-0 flex-1 rounded-2xl border border-border bg-white/45 p-3">
+              <p className="text-[9px] font-bold uppercase tracking-wide text-muted">Stop {index + 1}</p>
+              <p className="mt-0.5 truncate text-sm font-bold text-ink">{stop.city}</p>
+              <p className="text-[10px] text-muted">
+                {stop.country || "Country not set"} · {stop.nights} night{stop.nights === 1 ? "" : "s"}
+              </p>
+            </div>
+            {index < stops.length - 1 ? (
+              <div className="flex shrink-0 flex-col items-center px-0.5 text-muted">
+                <span className="text-[9px] font-semibold">→</span>
+                <span className="text-[8px]">leg</span>
+              </div>
+            ) : null}
+          </div>
+        ))}
+      </div>
+      <p className="mt-2 text-[10px] leading-relaxed text-muted">
+        {totalNights > plan.facts.days
+          ? `Nights add up to ${totalNights}, more than the ${plan.facts.days} days available. We'll keep the plan light.`
+          : "Intercity fares, times and sources are in the transport section."}
+      </p>
+    </PlanSection>
+  );
+}
+
 const NAV_ITEMS = [
   { id: "summary", label: "Summary" },
+  { id: "route", label: "Route" },
   { id: "assumptions", label: "Assumptions" },
   { id: "itinerary", label: "Day by day" },
   { id: "whatif", label: "What-if" },
@@ -484,6 +535,8 @@ export function PlanView({
         </div>
       </header>
 
+      <MultiCityRoute trip={trip} plan={plan} />
+
       {actionError ? (
         <div
           role="alert"
@@ -580,11 +633,16 @@ export function PlanView({
             onPlanChange={onPlanChange}
             hotelName={chosenHotel?.name ?? null}
             foodByDay={foodByDay}
+            weatherByDate={Object.fromEntries(
+              (enrichments.weather.data?.days ?? []).map((day) => [day.date, day]),
+            )}
+            weatherNote={enrichments.weather.data?.note ?? null}
           />
           <TransportSection plan={plan} />
           <LiveTransportSection
             state={enrichments.transport}
             request={trip.request}
+            plan={plan}
             selectedId={selectedTransportId}
             onChoose={chooseTransport}
           />
@@ -609,6 +667,7 @@ export function PlanView({
             onQuickWhatIf={quickWhatIf}
             whatIfLoading={quickLoading}
             whatIfError={quickError}
+            strictBudget={Boolean(trip.request.strictBudget)}
           />
           <SafetySection plan={plan} />
           <Checklist

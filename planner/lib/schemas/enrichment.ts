@@ -25,6 +25,10 @@ export const hotelSchema = z.object({
   amenities: z.array(z.string()),
   reviewHighlights: z.array(z.string()),
   bookingUrl: nullableText,
+  alsoFoundOn: z
+    .array(z.object({ name: z.string(), url: z.string() }))
+    .optional()
+    .default([]),
   ...sourceFields,
 });
 

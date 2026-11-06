@@ -9,6 +9,7 @@ import type {
   HotelEnrichment,
   TransportEnrichment,
 } from "@/lib/schemas/enrichment";
+import type { WeatherResult } from "@/lib/schemas/weather";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
 export type PlanResponse = {
@@ -132,6 +133,18 @@ export function runFoodEnrichment(
 ): Promise<FoodEnrichment> {
   return postJson<FoodEnrichment>(
     "/api/enrich/food",
+    { request, plan },
+    signal,
+  );
+}
+
+export function runWeatherEnrichment(
+  request: TripRequest,
+  plan: TripPlan,
+  signal?: AbortSignal,
+): Promise<WeatherResult> {
+  return postJson<WeatherResult>(
+    "/api/enrich/weather",
     { request, plan },
     signal,
   );

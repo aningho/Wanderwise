@@ -35,6 +35,8 @@ GEMINI_API_KEY=
 GEMINI_MODEL=gemini-3.5-flash-lite
 GEMINI_FALLBACK_MODEL=gemini-3.6-flash
 TAVILY_API_KEY=
+# Optional: HasData Google SERP / Google Flights (server-only)
+HASDATA_API_KEY=
 MOCK_AI=false
 NEXT_PUBLIC_APP_NAME=WanderWise
 NEXT_PUBLIC_SITE_URL=https://wanderwise-q2pe.vercel.app
@@ -108,11 +110,12 @@ server replaces model-generated source URLs with Tavily’s real source list. Th
 
 ### Enrichment endpoints
 
-After the quick plan appears, the result page calls three separate endpoints in parallel:
+After the quick plan appears, the result page calls four separate endpoints in parallel:
 
 - `POST /api/enrich/hotels`
 - `POST /api/enrich/transport`
 - `POST /api/enrich/food`
+- `POST /api/enrich/weather` (Open-Meteo, no key)
 
 Each endpoint:
 
@@ -132,7 +135,8 @@ with a note. The UI shows “NA” and a Retry button; it never crashes.
 
 Edit **one file**: [`lib/ai/sources.ts`](lib/ai/sources.ts).
 
-- Hotels: MakeMyTrip first; Booking, Goibibo and Tripadvisor as fallbacks.
+- Hotels: open-web search plus MakeMyTrip, Booking, Agoda, Goibibo, Tripadvisor, OYO,
+  Trivago, Expedia and Hostelworld; review articles from the open web are used for highlights.
 - Trains: MakeMyTrip first; Ixigo, ConfirmTkt, RailYatri and IndianRail as fallbacks.
 - Buses: MakeMyTrip first; RedBus and AbhiBus as fallbacks.
 - Food: Zomato, Tripadvisor and Swiggy, then general food blogs.
@@ -284,3 +288,108 @@ proxy.ts                   Next 16 session refresh
 - [ ] Monitor Tavily credits and Vercel function duration; adjust result counts/cache if needed.
 - [ ] Optional: replace `public/hero.svg` with a licensed photo and update the one `src` in
       `components/home/Hero.tsx`.
+
+---
+
+## Change request #4: providers, multi-city, strict budget and weather
+
+### HasData (optional, server-only)
+
+`HASDATA_API_KEY` is used by `lib/providers/hasdata.ts` with the `x-api-key` header. It is
+never public. Confirmed costs from the HasData docs:
+
+| Endpoint | Credits per successful call |
+|---|---:|
+| Google SERP Light | 5 |
+| Google SERP full | 10 |
+| Google AI Overview | 10 |
+| Google Flights | 15 |
+
+Transport enrichment makes at most **one** HasData Flights call per generated plan, only when a
+flight mode is relevant, the key is set, both airport codes resolve, and the result is not
+cached. Flights are cached for **60 minutes**. A small in-memory counter logs credits per plan
+in development. See [`docs/HASDATA_SETUP.md`](docs/HASDATA_SETUP.md).
+
+**Parser status:** HasData’s docs list parameters but not complete response examples. The SERP
+and Flights parsers are tolerant and **unverified against live data** until
+`npx tsx scripts/probe-hasdata.ts` is run with a real key. The app still works with Tavily only.
+
+### Caching and provider caps
+
+| Data | Cache | Cap per plan |
+|---|---:|---:|
+| Tavily research | 30 min | Existing query caps (at most 3 queries per research call) |
+| Hotels / food | 30 min | 3 queries + optional Extract |
+| Flights / trains | 60 min | 1 HasData Flights call; Tavily transport research |
+| Weather | 6 hours | One Open-Meteo geocode + forecast |
+| HasData SERP / AI Overview helpers | 30 min where cached | Not called by the current UI flow |
+
+Independent enrichment requests run in parallel. Expensive sections load after the main plan;
+they do not block the initial itinerary. Failed providers become `NA`/an empty result, never a
+crash.
+
+### Weather
+
+Open-Meteo is free and needs no key. The itinerary shows a per-day chip with high/low °C, rain
+chance, sunrise and sunset when the dates are inside its 16-day window. Outside that window the
+result says so instead of inventing a forecast. The day timeline labels Morning, Afternoon,
+Evening and Night, and shows opening hours/ticket price when the plan supplies them. The
+itinerary prompt asks Gemini for the four blocks and a sunrise activity on suitable trips.
+
+Weather is currently **presentation + prompt guidance**, not a full TypeScript re-planner. The
+What-if flow does not yet automatically consume the weather facts, and there is no complete
+`validateItinerary` correction loop.
+
+### Strict budget
+
+The form has a Strict Budget toggle in both Simple and Advanced modes. `lib/budgetEngine.ts`
+contains `calculateBudget` and `autoFixBudget`; unit tests cover over/exact/impossible budgets,
+per-person targets and three-round auto-fix. Strict display uses a **5%** reserve and zero
+shopping unless explicitly requested. The result page shows the “Strict budget ✓” progress bar
+and an over-budget message with two quick-fix actions.
+
+The auto-fix helper is tested but is **not automatically applied** to the live plan yet. Discover
+and Surprise Me do not yet filter destinations by minimum feasible cost.
+
+### Multi-city and multi-country
+
+The planner has a stops builder in both modes: 2–6 stops, city/country/nights, reorder buttons,
+and “Let WanderWise choose the best order”. Duplicate adjacent stops and too many nights are
+validated; too few days produce a gentle warning. One-way and round-trip semantics are passed to
+the prompt. The result page shows a route overview from the saved stops.
+
+The current plan generator still uses one structured Gemini call with the stop list rather than
+the requested skeleton + parallel per-city calls. Intercity legs are prompted but not guaranteed
+in every response. The “Other trips you could do in the same time” endpoint/section and live
+currency/visa research are **not implemented in this pass**.
+
+### Transport comparison
+
+The Transport section now has Train/Flight/Bus summary cards, a mode switch, per-person and group
+fares, cheapest/fastest labels, a selected-option line and the existing booking/status labels.
+Train and flight data still come from one transport endpoint rather than separate lazy endpoints;
+multi-city legs are not yet an accordion.
+
+### Simple mode default
+
+`/planner` now starts in **Simple** mode for everyone. The choice is stored under
+`wanderwise:formMode:v2`; the old `wanderwise:advanced` key is intentionally ignored once, so an
+old “Advanced” preference is reset.
+
+### Manual verification for change request #4
+
+- [ ] Create a HasData account, copy the key, add `HASDATA_API_KEY` to `.env.local` and to Vercel
+      (Production and Preview), then redeploy.
+- [ ] Run `npx tsx scripts/probe-hasdata.ts`; check the printed shapes and the credit balance.
+- [ ] Tell me how many credits one real plan used; the in-memory log is only a guide.
+- [ ] Confirm `TAVILY_API_KEY`, the Gemini key and the model names are still set in Vercel.
+- [ ] Test a 3-stop Multi-City trip in Simple mode; open a hotel card and confirm the “Also check
+      on” links, then check the route overview.
+- [ ] Test a multi-country trip; verify visa/currency text is clearly marked as an estimate or NA.
+- [ ] Test Strict Budget on with a very low budget; check the 5% reserve, progress bar and the
+      over-budget message.
+- [ ] Test a trip with a weather chip and a sunrise/sunset time; confirm the dates are inside the
+      16-day window or the UI says typical/unavailable.
+- [ ] Test the Train/Flight/Bus switch and choose one option; verify the budget updates.
+- [ ] Test a rainy-day What-if and confirm it does not crash (full weather-aware re-planning is
+      still a known gap).

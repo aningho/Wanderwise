@@ -17,10 +17,20 @@ descriptive meal suggestions are safer.
 
 Itinerary requirements:
 - Days must be numbered 1..N and facts.days must equal the number of day entries.
-- Every item needs a unique stable id, start and end time, place, type, approximate lat/lng
-  (null if unknown), travel time to the next stop, transport mode, a per-person cost object,
-  a short tip and 1-2 alternatives.
+- Every item needs a unique stable id, start and end time, place, city, type, approximate
+  lat/lng (null if unknown), travel time to the next stop, transport mode, a per-person cost
+  object, a short tip and 1-2 alternatives.
 - Include meals, rest and realistic travel. Do not overpack. Respect the stated pace.
+- Structure each day in four realistic blocks: morning (07:30-12:30), afternoon
+  (12:30-17:00), evening (17:00-19:30) and night (19:30-22:00), adjusted to the selected pace.
+  Do not leave the evening/night empty. Add a sunrise activity for suitable trips of 3+ days,
+  using a real sunrise time when research provides it, followed by a late breakfast and rest.
+- If the request has stops[] (multi-city), respect their order and nights. Put the correct city
+  on each day and item. Fill stops[] and legs[] with the ordered stop dates/nights and the
+  intercity mode, duration, cost, date and source. Return to the start only for Round Trip.
+  For one-way multi-city, end at the last stop. Never schedule a day in two cities.
+- If research has opening hours, set opensAt/closesAt/closedDays/hoursStatus and avoid closed
+  days or last-entry cutoffs. Unknown hours go in daylight with hoursStatus "unknown".
 - Local transport must follow the traveller's local transport preference where possible.
 - Food flags must mention dietary preferences and mark allergy info unconfirmed.
 
@@ -32,6 +42,9 @@ Budget requirements:
   none). status is "within", "over" or "none"; overBy is the amount over the target or null.
 - Include 3-5 cut-cost suggestions.
 - Mark costs as "verified" only when the provided research supports them; otherwise "estimate".
+- If request.strictBudget is true, use a 5% emergency reserve, a zero shopping allowance
+  unless the traveller asked for shopping, and conservative upper-end estimates. The app also
+  recalculates this in TypeScript, so never claim a total that exceeds the stated cap.
 
 Safety requirements:
 - Weather, hazards, advisories, activity risks, health notes, local laws and emergency numbers.

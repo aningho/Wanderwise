@@ -1,0 +1,5 @@
+{
+  "status": "unverified against live data",
+  "note": "Run scripts/probe-hasdata.ts with HASDATA_API_KEY to replace this with a trimmed real response.",
+  "expectedParserInputs": ["organic_results", "ai_overview.pageToken", "ai_overview references"]
+}

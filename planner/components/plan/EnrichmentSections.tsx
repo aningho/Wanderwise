@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import {
   AlertTriangle,
   Bus,
@@ -305,6 +306,20 @@ export function HotelDetailsSection({
 
                 <div className="mt-auto pt-3">
                   <SourceLine name={hotel.sourceName} url={hotel.sourceUrl} checkedAt={hotel.checkedAt} />
+                  {hotel.alsoFoundOn?.length ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-1 text-[9px] text-muted">
+                      Also check on:
+                      {hotel.alsoFoundOn.map((source) => (
+                        <PartnerLink
+                          key={source.url}
+                          url={source.url}
+                          className="font-semibold text-accent underline-offset-2 hover:underline"
+                        >
+                          {source.name}
+                        </PartnerLink>
+                      ))}
+                    </p>
+                  ) : null}
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <PartnerLink
                       url={hotel.bookingUrl ?? hotel.sourceUrl}
@@ -601,11 +616,13 @@ function TransportRows({
 export function LiveTransportSection({
   state,
   request,
+  plan,
   selectedId,
   onChoose,
 }: {
   state: StateProps<TransportEnrichment>;
   request: TripRequest;
+  plan: TripPlan;
   selectedId: string | null;
   onChoose: (option: TransportOption) => void;
 }) {
@@ -618,6 +635,44 @@ export function LiveTransportSection({
       ]
     : [];
   const roundTrip = request.travelType === "Round Trip";
+  const travellers = Math.max(1, plan.facts.travellers);
+  const availableModes = (["Train", "Flight", "Bus"] as const).filter((mode) =>
+    rows.some((row) => row.mode === mode),
+  );
+  const preferred = request.travelModes?.find(
+    (mode) => mode !== "No preference" && availableModes.includes(mode as "Train" | "Flight" | "Bus"),
+  ) as "Train" | "Flight" | "Bus" | undefined;
+  const cheapestMode = availableModes
+    .map((mode) => {
+      const fares = rows
+        .filter((row) => row.mode === mode && row.fare !== null)
+        .map((row) => row.fare as number);
+      return { mode, fare: fares.length ? Math.min(...fares) : Number.POSITIVE_INFINITY };
+    })
+    .sort((a, b) => a.fare - b.fare)[0]?.mode;
+  const [activeMode, setActiveMode] = useState<"Train" | "Flight" | "Bus" | null>(null);
+  const visibleMode = activeMode ?? preferred ?? cheapestMode ?? availableModes[0];
+  const visibleRows = visibleMode ? rows.filter((row) => row.mode === visibleMode) : rows;
+  const selectedRow = rows.find((row) => row.id === selectedId);
+
+  const modeStats = availableModes.map((mode) => {
+    const modeRows = rows.filter((row) => row.mode === mode);
+    const fares = modeRows
+      .map((row) => row.fare)
+      .filter((fare): fare is number => fare !== null);
+    const durations = modeRows
+      .map((row) => minutesFromDuration(row.duration))
+      .filter((minutes): minutes is number => minutes !== null);
+    return {
+      mode,
+      count: modeRows.length,
+      cheapest: fares.length ? Math.min(...fares) : null,
+      fastest: durations.length ? Math.min(...durations) : null,
+      best: fares.length
+        ? Math.min(...fares) === Math.min(...rows.map((row) => row.fare ?? Number.POSITIVE_INFINITY))
+        : false,
+    };
+  });
 
   return (
     <PlanSection
@@ -640,7 +695,77 @@ export function LiveTransportSection({
       ) : state.error ? (
         <SectionError error={state.error} retry={state.retry} />
       ) : rows.length ? (
-        <TransportRows rows={rows} selectedId={selectedId} onChoose={onChoose} roundTrip={roundTrip} />
+        <>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {modeStats.map((stat) => (
+              <button
+                key={stat.mode}
+                type="button"
+                onClick={() => setActiveMode(stat.mode)}
+                className={cn(
+                  "rounded-2xl border p-3 text-left transition",
+                  visibleMode === stat.mode
+                    ? "border-accent/60 bg-accent-soft/50"
+                    : "border-white/60 bg-white/45 hover:bg-white/70",
+                )}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-ink">
+                    {stat.mode === "Train" ? (
+                      <TrainFront className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    ) : stat.mode === "Flight" ? (
+                      <Plane className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    ) : (
+                      <Bus className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    )}
+                    {stat.mode}
+                  </span>
+                  {stat.best ? (
+                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[8px] font-bold text-emerald-700">
+                      Best value
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-[10px] text-muted">
+                  Cheapest: <span className="font-semibold text-ink">{stat.cheapest === null ? "NA" : formatINR(stat.cheapest)}</span> pp
+                </p>
+                <p className="text-[10px] text-muted">
+                  Group: {stat.cheapest === null ? "NA" : formatINR(stat.cheapest * travellers)}
+                  {stat.fastest !== null ? ` · ${stat.fastest} min fastest` : ""}
+                </p>
+                <p className="mt-0.5 text-[9px] text-muted">{stat.count} option{stat.count === 1 ? "" : "s"}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3 inline-flex rounded-xl border border-border bg-white/55 p-1">
+            {availableModes.map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setActiveMode(mode)}
+                aria-pressed={visibleMode === mode}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-[10px] font-semibold transition",
+                  visibleMode === mode ? "bg-accent text-white" : "text-muted hover:text-ink",
+                )}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+          {selectedRow ? (
+            <p className="mt-2 text-[10px] font-semibold text-emerald-700">
+              Selected: {selectedRow.name}
+            </p>
+          ) : null}
+          <TransportRows
+            rows={visibleRows}
+            selectedId={selectedId}
+            onChoose={onChoose}
+            roundTrip={roundTrip}
+          />
+        </>
       ) : (
         <div className="rounded-2xl border border-white/60 bg-white/45 p-4">
           <p className="text-xs leading-relaxed text-muted">

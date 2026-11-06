@@ -6,12 +6,14 @@ import {
   runFoodEnrichment,
   runHotelEnrichment,
   runTransportEnrichment,
+  runWeatherEnrichment,
 } from "@/lib/client/api";
 import type {
   FoodEnrichment,
   HotelEnrichment,
   TransportEnrichment,
 } from "@/lib/schemas/enrichment";
+import type { WeatherResult } from "@/lib/schemas/weather";
 import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { errorMessage } from "@/lib/utils";
@@ -23,7 +25,7 @@ export type EnrichmentState<T> = {
   retry: () => void;
 };
 
-type Kind = "hotels" | "transport" | "food";
+type Kind = "hotels" | "transport" | "food" | "weather";
 
 function useEnrichment<T>(
   kind: Kind,
@@ -55,7 +57,9 @@ function useEnrichment<T>(
             ? await runHotelEnrichment(requestRef.current, planRef.current, controller.signal)
             : kind === "transport"
               ? await runTransportEnrichment(requestRef.current, planRef.current, controller.signal)
-              : await runFoodEnrichment(requestRef.current, planRef.current, controller.signal);
+              : kind === "food"
+                ? await runFoodEnrichment(requestRef.current, planRef.current, controller.signal)
+                : await runWeatherEnrichment(requestRef.current, planRef.current, controller.signal);
         if (active) setData(payload as T);
       } catch (caught) {
         if (!active || controller.signal.aborted) return;
@@ -102,5 +106,6 @@ export function useEnrichments(plan: TripPlan, request: TripRequest) {
   const hotels = useEnrichment<HotelEnrichment>("hotels", plan, request);
   const transport = useEnrichment<TransportEnrichment>("transport", plan, request);
   const food = useEnrichment<FoodEnrichment>("food", plan, request);
-  return { hotels, transport, food };
+  const weather = useEnrichment<WeatherResult>("weather", plan, request);
+  return { hotels, transport, food, weather };
 }

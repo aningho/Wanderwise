@@ -110,6 +110,12 @@ export function PlannerForm() {
       return;
     }
 
+    const filledStops = (request.stops ?? []).filter((stop) => stop.city.trim());
+    if (activeTab === "plan" && request.travelType === "Multi-City" && filledStops.length < 2) {
+      setError("Add at least two stops for a Multi-City trip.");
+      return;
+    }
+
     setError("");
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -118,6 +124,7 @@ export function PlannerForm() {
     try {
       const clean = stripEmpty({
         ...request,
+        stops: filledStops,
         mode: activeTab,
       }) as TripRequest;
 
@@ -137,12 +144,16 @@ export function PlannerForm() {
         return;
       }
 
-      if (clean.to) {
-        const result = await generatePlanAndSave(
-          clean,
-          { name: clean.to },
-          controller.signal,
-        );
+      if (clean.to || filledStops.length >= 2) {
+        const firstStop = filledStops[0];
+        const destination = clean.to
+          ? { name: clean.to }
+          : {
+              name: firstStop.city,
+              region: firstStop.country || firstStop.city,
+              country: firstStop.country || "",
+            };
+        const result = await generatePlanAndSave(clean, destination, controller.signal);
         reset();
         router.push(`/plan/${result.id}`);
         return;
@@ -305,7 +316,9 @@ export function PlannerForm() {
           </p>
         ) : null}
 
-        {activeTab === "plan" && !request.to ? (
+        {activeTab === "plan" &&
+        !request.to &&
+        !(request.stops ?? []).some((stop) => stop.city.trim()) ? (
           <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted ">
             No destination? No problem. We&apos;ll recommend three places first, then build the
             itinerary you choose.

@@ -42,11 +42,18 @@ export const itineraryItemSchema = z.object({
   endTime: z.string(),
   place: z.string(),
   type: z.enum(["attraction", "food", "stay", "transport", "rest"]),
+  city: z.string().nullable().optional(),
   lat: nullableNumber,
   lng: nullableNumber,
   travelTimeToNext: nullableString,
   transportMode: nullableString,
   cost: moneySchema,
+  opensAt: nullableString.optional(),
+  closesAt: nullableString.optional(),
+  closedDays: z.array(z.string()).optional(),
+  hoursStatus: z.enum(["found", "unknown"]).optional(),
+  hoursSource: nullableString.optional(),
+  ticketCost: moneySchema.nullable().optional(),
   tip: z.string(),
   alternatives: z.array(alternativeSchema),
 });
@@ -54,9 +61,30 @@ export const itineraryItemSchema = z.object({
 export const dayPlanSchema = z.object({
   day: z.number().int(),
   date: nullableString,
+  city: z.string().nullable().optional(),
   title: z.string(),
   summary: z.string(),
   items: z.array(itineraryItemSchema),
+});
+
+export const planStopSchema = z.object({
+  city: z.string(),
+  country: nullableString,
+  nights: z.number().int(),
+  startDate: nullableString,
+  endDate: nullableString,
+  lat: nullableNumber,
+  lng: nullableNumber,
+});
+
+export const planLegSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  mode: z.string(),
+  duration: z.string(),
+  cost: moneySchema,
+  date: nullableString,
+  source: nullableString,
 });
 
 export const transportLegSchema = z.object({
@@ -166,6 +194,8 @@ export const tripPlanContentSchema = z.object({
   destination: destinationInfoSchema,
   assumptions: z.array(z.string()),
   facts: tripFactsSchema,
+  stops: z.array(planStopSchema).optional(),
+  legs: z.array(planLegSchema).optional(),
   days: z.array(dayPlanSchema),
   transport: planTransportSchema,
   accommodation: z.array(accommodationSchema),
@@ -198,7 +228,10 @@ export type TripPlanContent = z.infer<typeof tripPlanContentSchema>;
 export type TripPlan = z.infer<typeof tripPlanSchema>;
 export type DayPlan = z.infer<typeof dayPlanSchema>;
 export type ItineraryItem = z.infer<typeof itineraryItemSchema>;
+export type PlanStop = z.infer<typeof planStopSchema>;
+export type PlanLeg = z.infer<typeof planLegSchema>;
 export type Budget = z.infer<typeof budgetSchema>;
+export type BudgetLine = z.infer<typeof budgetLineSchema>;
 export type SafetyInfo = z.infer<typeof safetyInfoSchema>;
 
 export const recScoreSchema = z.object({

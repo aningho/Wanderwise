@@ -4,7 +4,7 @@ import { create } from "zustand";
 
 import type { PlannerTab } from "@/lib/constants";
 import { emptyTripRequest, type TripRequest } from "@/lib/schemas/tripRequest";
-import { readStoredAdvanced, writeStoredAdvanced } from "@/lib/storage";
+import { readStoredFormMode, writeStoredFormMode } from "@/lib/storage";
 
 type ArrayField =
   | "interests"
@@ -49,7 +49,7 @@ function initialRequest(): TripRequest {
 export const usePlannerStore = create<PlannerState>()((set, get) => ({
   request: initialRequest(),
   activeTab: "plan",
-  advanced: true,
+  advanced: false,
 
   setField: (key, value) =>
     set((state) => ({
@@ -124,19 +124,14 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     })),
 
   setAdvanced: (advanced) => {
-    writeStoredAdvanced(advanced);
+    writeStoredFormMode(advanced);
     set({ advanced });
   },
 
   hydrateAdvanced: () => {
-    const stored = readStoredAdvanced();
-    if (stored !== null) {
-      set({ advanced: stored });
-      return;
-    }
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      set({ advanced: false });
-    }
+    // The v2 key intentionally ignores the old "advanced" preference once.
+    const stored = readStoredFormMode();
+    set({ advanced: stored ?? false });
   },
 
   reset: () =>

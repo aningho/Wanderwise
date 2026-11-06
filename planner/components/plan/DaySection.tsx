@@ -8,10 +8,13 @@ import {
   CalendarDays,
   Clock,
   Coffee,
+  Cloud,
+  CloudRain,
   Lightbulb,
   MapPin,
   Pencil,
   Save,
+  Sun,
   Trash2,
   Utensils,
   X,
@@ -21,6 +24,7 @@ import type { LucideIcon } from "lucide-react";
 import { formatDate } from "@/lib/dates";
 import { moneyLabel } from "@/lib/format";
 import type { ItineraryItem, TripPlan } from "@/lib/schemas/plan";
+import type { DailyWeather } from "@/lib/schemas/weather";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
@@ -54,6 +58,34 @@ const typeMeta: Record<
     className: "bg-emerald-100 text-emerald-700",
   },
 };
+
+function WeatherChip({ weather }: { weather: DailyWeather }) {
+  const Icon = (weather.rainChance ?? 0) >= 40 ? CloudRain : (weather.weatherCode ?? 0) <= 2 ? Sun : Cloud;
+  return (
+    <span
+      className="inline-flex flex-wrap items-center gap-1 rounded-full border border-border bg-white/55 px-2 py-1 text-[9px] font-semibold text-ink"
+      title={`${weather.summary} · checked ${formatDate(weather.checkedAt.slice(0, 10))}`}
+    >
+      <Icon className="h-3 w-3 text-accent" aria-hidden="true" />
+      {weather.highC === null ? "NA" : `${Math.round(weather.highC)}°`}
+      {weather.lowC === null ? "" : ` / ${Math.round(weather.lowC)}°C`}
+      {weather.rainChance === null ? "" : ` · ${weather.rainChance}% rain`}
+      {weather.sunrise ? ` · ↑ ${weather.sunrise.slice(-5)}` : ""}
+      {weather.sunset ? ` · ↓ ${weather.sunset.slice(-5)}` : ""}
+      {weather.typical ? " · typical" : ""}
+    </span>
+  );
+}
+
+function blockForStart(value: string): string {
+  const [hours, minutes] = value.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return "Planned";
+  const total = hours * 60 + minutes;
+  if (total < 12 * 60 + 30) return "Morning";
+  if (total < 17 * 60) return "Afternoon";
+  if (total < 19 * 60 + 30) return "Evening";
+  return "Night";
+}
 
 function syncMapPins(plan: TripPlan): TripPlan {
   const pins = plan.days.flatMap((day) =>
@@ -108,8 +140,11 @@ function ItemRow({
         <div className="w-[68px] shrink-0 text-right">
           <p className="text-[11px] font-bold tabular-nums text-ink">{item.startTime}</p>
           <p className="text-[10px] tabular-nums text-muted">{item.endTime}</p>
-          <span className="mt-1 inline-block rounded-full bg-white/60 px-1.5 py-0.5 text-[9px] font-semibold text-muted ">
+          <span className="mt-1 inline-block rounded-full bg-white/60 px-1.5 py-0.5 text-[9px] font-semibold text-muted">
             Day {dayNumber}
+          </span>
+          <span className="mt-1 block text-[9px] font-bold uppercase tracking-wide text-accent">
+            {blockForStart(item.startTime)}
           </span>
         </div>
 
@@ -147,6 +182,21 @@ function ItemRow({
             <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
               <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-amber-500" aria-hidden="true" />
               {item.tip}
+            </p>
+          ) : null}
+
+          {item.opensAt || item.closesAt || item.hoursStatus === "unknown" ? (
+            <p className="mt-1 flex flex-wrap items-center gap-1 text-[10px] text-muted">
+              <Clock className="h-3 w-3" aria-hidden="true" />
+              {item.hoursStatus === "unknown" ? (
+                <span className="text-amber-800">Timings unconfirmed, please check</span>
+              ) : (
+                <span>
+                  Open {item.opensAt ?? "NA"}–{item.closesAt ?? "NA"}
+                  {item.closedDays?.length ? ` · closed ${item.closedDays.join(", ")}` : ""}
+                </span>
+              )}
+              {item.ticketCost ? <span>· ticket {moneyLabel(item.ticketCost)}</span> : null}
             </p>
           ) : null}
 
@@ -251,12 +301,16 @@ export function DaySection({
   onPlanChange,
   hotelName = null,
   foodByDay = {},
+  weatherByDate = {},
+  weatherNote = null,
 }: {
   plan: TripPlan;
   changed: string[];
   onPlanChange: (plan: TripPlan) => void;
   hotelName?: string | null;
   foodByDay?: Record<number, string[]>;
+  weatherByDate?: Record<string, DailyWeather>;
+  weatherNote?: string | null;
 }) {
   const [activeDay, setActiveDay] = useState(plan.days[0]?.day ?? 1);
   const day = plan.days.find((item) => item.day === activeDay) ?? plan.days[0];
@@ -383,11 +437,25 @@ export function DaySection({
                   <h3 className="text-base font-bold text-ink">{day.title}</h3>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted">{day.summary}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/50 px-2 py-1 text-[10px] text-muted ">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  {day.items.length} stops
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {day.date && weatherByDate[day.date] ? (
+                    <WeatherChip weather={weatherByDate[day.date]} />
+                  ) : null}
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full bg-white/50 px-2 py-1 text-[10px] text-muted"
+                    title="Ordered around pace, opening hours, travel time and weather."
+                  >
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {day.items.length} stops · why this order?
+                  </span>
+                </div>
               </div>
+
+              {weatherNote ? (
+                <p className="mb-2 rounded-xl bg-amber-50/80 px-2.5 py-1.5 text-[10px] leading-relaxed text-amber-800">
+                  Weather note: {weatherNote}
+                </p>
+              ) : null}
 
               {hotelName || foodByDay[day.day]?.length ? (
                 <div className="mb-3 flex flex-wrap gap-2 rounded-xl border border-accent/20 bg-accent-soft/40 p-2.5 text-[10px] leading-relaxed">
