@@ -13,7 +13,6 @@ import {
   HardDrive,
   Info,
   Loader2,
-  LockKeyhole,
   Pencil,
   Plus,
   Save,
@@ -27,7 +26,6 @@ import { formatDate, formatDateRange } from "@/lib/dates";
 import {
   deleteTrip,
   duplicateTrip,
-  guestTripCount,
   listTrips,
   renameTrip,
   type SavedTrip,
@@ -42,7 +40,8 @@ function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
   return <Info className="h-3 w-3" aria-hidden="true" />;
 }
 
-function SignedInTrips() {
+export function TripsPageClient() {
+  const { user, configured } = useAuth();
   const [trips, setTrips] = useState<SavedTrip[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -70,10 +69,10 @@ function SignedInTrips() {
     };
 
     load();
-    window.addEventListener("wanderwise:trips-changed", load);
+    window.addEventListener("tripwise:trips-changed", load);
     return () => {
       active = false;
-      window.removeEventListener("wanderwise:trips-changed", load);
+      window.removeEventListener("tripwise:trips-changed", load);
     };
   }, []);
 
@@ -159,10 +158,12 @@ function SignedInTrips() {
             My Trips
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
-            Synced to your account, so your trips follow you to other devices.
+            {configured && user
+              ? "Synced to your account, so your trips follow you to other devices."
+              : "Saved on this device. Sign in to save trips to your account and sync them."}
           </p>
         </div>
-        <Link href="/planner" className="btn-primary text-xs">
+        <Link href="/#planner" className="btn-primary text-xs">
           <Plus className="h-4 w-4" aria-hidden="true" />
           Plan a new trip
         </Link>
@@ -200,7 +201,7 @@ function SignedInTrips() {
             Generate a plan and save it. Guests keep trips on this device; signed-in travellers
             keep them in their account.
           </p>
-          <Link href="/planner" className="btn-primary mt-5 text-xs">
+          <Link href="/#planner" className="btn-primary mt-5 text-xs">
             Start planning
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
@@ -268,7 +269,7 @@ function SignedInTrips() {
                     </p>
                   </div>
                   {trip.mock ? (
-                    <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[9px] font-semibold text-amber-800">
+                    <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[9px] font-semibold text-ink">
                       sample
                     </span>
                   ) : null}
@@ -301,9 +302,9 @@ function SignedInTrips() {
                   className={cn(
                     "mt-2 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold",
                     budgetStatus === "over"
-                      ? "bg-rose-100 text-rose-700"
+                      ? "border border-primary bg-white text-ink"
                       : budgetStatus === "within"
-                        ? "bg-emerald-100 text-emerald-700"
+                        ? "bg-accent-soft text-ink"
                         : "bg-white/60 text-muted",
                   )}
                 >
@@ -356,7 +357,9 @@ function SignedInTrips() {
       )}
 
       <p className="mt-6 text-center text-[10px] leading-relaxed text-muted">
-        Cloud trips are protected by row-level security. Other accounts cannot read them.
+        {configured && user
+          ? "Cloud trips are protected by row-level security. Other accounts cannot read them."
+          : "Guest trips are stored with localStorage. Clearing site data or switching browsers removes them."}
       </p>
 
       <Modal
@@ -381,89 +384,4 @@ function SignedInTrips() {
       </Modal>
     </main>
   );
-}
-
-function SignedOutTrips() {
-  const [legacyCount, setLegacyCount] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setLegacyCount(guestTripCount()), 0);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  return (
-    <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
-      <div className="glass p-6 text-center sm:p-8">
-        <span className="mx-auto grid h-16 w-16 place-items-center rounded-2xl bg-accent-soft text-accent">
-          <LockKeyhole className="h-8 w-8" aria-hidden="true" />
-        </span>
-        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">
-          You&apos;re not signed in
-        </h1>
-        <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted">
-          My Trips keeps your saved travel plans in one place. Sign in to see them, or create a
-          free account to start saving.
-        </p>
-
-        <ul className="mx-auto mt-5 inline-flex flex-col items-start gap-2 text-left">
-          {[
-            "Save any plan with one click",
-            "Open your trips on any phone or computer",
-            "Rename, edit and organise your trips",
-          ].map((benefit) => (
-            <li key={benefit} className="flex items-center gap-2 text-xs text-ink">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
-              {benefit}
-            </li>
-          ))}
-        </ul>
-
-        <div className="mt-6 flex flex-wrap justify-center gap-2">
-          <Link href="/login?next=/trips" className="btn-primary text-xs">
-            Sign in
-          </Link>
-          <Link href="/signup?next=/trips" className="btn-secondary text-xs">
-            Create account
-          </Link>
-        </div>
-
-        <p className="mt-5 text-[11px] text-muted">
-          <Link href="/planner" className="font-semibold text-ink underline-offset-2 hover:underline">
-            Just exploring? Plan a trip without an account →
-          </Link>
-        </p>
-
-        {legacyCount > 0 ? (
-          <p className="mx-auto mt-4 max-w-md rounded-xl bg-amber-50/80 p-2.5 text-[10px] leading-relaxed text-amber-800">
-            We found {legacyCount} trip{legacyCount === 1 ? "" : "s"} saved on this device. Sign in
-            to add them to your account.
-          </p>
-        ) : null}
-      </div>
-    </main>
-  );
-}
-
-function TripsAuthSkeleton() {
-  return (
-    <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="mb-6">
-        <div className="h-3 w-24 animate-pulse rounded bg-accent-soft" />
-        <div className="mt-3 h-9 w-48 animate-pulse rounded bg-accent-soft" />
-        <div className="mt-3 h-4 w-80 max-w-full animate-pulse rounded bg-accent-soft/70" />
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        {[0, 1].map((item) => (
-          <div key={item} className="glass h-64 animate-pulse p-5" />
-        ))}
-      </div>
-    </main>
-  );
-}
-
-export function TripsPageClient() {
-  const { user, loading } = useAuth();
-  if (loading) return <TripsAuthSkeleton />;
-  if (!user) return <SignedOutTrips />;
-  return <SignedInTrips key={user.id} />;
 }

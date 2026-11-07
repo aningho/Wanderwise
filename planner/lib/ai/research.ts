@@ -155,35 +155,3 @@ export function researchForWhatIf(
 ): Promise<ResearchResult | null> {
   return researchOrNull(queriesForWhatIf(plan, change));
 }
-
-/**
- * Two focused searches per city keeps a 6-stop multi-city plan at the
- * requested 12-Tavily-search ceiling.
- */
-export function queriesForCityDays(
-  request: TripRequest,
-  city: string,
-  country?: string | null,
-): string[] {
-  const dates = monthYearForRequest(request);
-  const place = country ? `${city}, ${country}` : city;
-  const nationality = request.documents?.nationality ?? "India";
-  const international =
-    Boolean(country) &&
-    country?.toLowerCase() !== "india" &&
-    nationality !== "India";
-  return [
-    `${place} official attractions opening hours ticket prices ${dates}`,
-    international
-      ? `${place} weather ${dates} visa entry requirements for ${nationality} passport`
-      : `${place} weather ${dates} local transport safety`,
-  ];
-}
-
-export async function researchForCityDays(
-  request: TripRequest,
-  city: string,
-  country?: string | null,
-): Promise<ResearchResult | null> {
-  return researchOrNull(queriesForCityDays(request, city, country));
-}

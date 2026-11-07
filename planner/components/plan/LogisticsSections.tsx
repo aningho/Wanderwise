@@ -116,9 +116,9 @@ export function FoodSection({ plan }: { plan: TripPlan }) {
       icon={Utensils}
     >
       {plan.food.dietaryNotes.length ? (
-        <ul className="mb-4 space-y-1.5 rounded-2xl border border-amber-300/50 bg-amber-50/60 p-3">
+        <ul className="mb-4 space-y-1.5 rounded-2xl border border-border bg-accent-soft p-3  ">
           {plan.food.dietaryNotes.map((note) => (
-            <li key={note} className="text-[11px] leading-relaxed text-amber-800">
+            <li key={note} className="text-[11px] leading-relaxed text-ink ">
               {note}
             </li>
           ))}

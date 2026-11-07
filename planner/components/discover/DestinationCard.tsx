@@ -30,7 +30,7 @@ function ScoreRing({ score }: { score: number }) {
           cy="32"
           r={radius}
           fill="none"
-          stroke="rgba(124, 104, 255, 0.16)"
+          stroke="rgba(10, 10, 10, 0.12)"
           strokeWidth="6"
         />
         <circle
@@ -114,7 +114,7 @@ export function DestinationCard({
         <ul className="mt-2 space-y-1.5">
           {whySuitsYou.map((reason) => (
             <li key={reason} className="flex items-start gap-2 text-xs leading-relaxed text-muted">
-              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 " aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink " aria-hidden="true" />
               {reason}
             </li>
           ))}

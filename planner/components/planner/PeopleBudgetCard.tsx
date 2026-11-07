@@ -23,7 +23,6 @@ import {
   NumberStepper,
   SectionCard,
   TextInput,
-  ToggleRow,
 } from "@/components/ui/FormControls";
 import { cn } from "@/lib/utils";
 
@@ -123,16 +122,6 @@ export function PeopleBudgetCard() {
           ))}
         </div>
       </div>
-
-      <ToggleRow
-        label="Strict budget (never go over)"
-        description="We'll keep the whole trip within your budget. If it can't be done, we'll tell you what the minimum cost is."
-        checked={Boolean(request.strictBudget)}
-        onChange={(checked) => setField("strictBudget", checked)}
-      />
-      {request.strictBudget && !request.budget ? (
-        <InlineWarning>Enter a budget to use strict budget.</InlineWarning>
-      ) : null}
 
       {request.budget === 0 ? (
         <InlineWarning>

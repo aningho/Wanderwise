@@ -4,25 +4,29 @@
 
 :root {
   color-scheme: light;
-  --bg-from: #dff2ff;
-  --bg-via: #e9e3ff;
-  --bg-to: #fbfaff;
+  --bg-from: #ffffff;
+  --bg-via: #f4f4f5;
+  --bg-to: #e4e4e7;
 
   --surface: 255 255 255;
-  --border: 226 228 245;
-  --text: 15 27 76;
-  --text-muted: 85 97 138;
+  --border: 228 228 231;
+  --text: 10 10 10;
+  --text-muted: 107 114 128;
 
-  --primary: 91 75 255;
-  --primary-hover: 79 70 229;
+  --primary: 10 10 10;
+  --primary-hover: 39 39 42;
   --primary-foreground: 255 255 255;
-  --accent-soft: 237 233 255;
-  --ring: 91 75 255;
+  --accent-soft: 244 244 245;
+  --ring: 10 10 10;
+
+  /* Backwards-compatible aliases for a few inline SVG values. */
+  --accent: 10 10 10;
+  --accent-strong: 39 39 42;
 }
 
 * {
   box-sizing: border-box;
-  scrollbar-color: #a5a8d8 #ede9ff;
+  scrollbar-color: #a1a1aa #f4f4f5;
 }
 
 html {
@@ -34,15 +38,15 @@ body {
   color: rgb(var(--text));
   background-color: var(--bg-to);
   background-image:
-    radial-gradient(1100px 620px at 12% -10%, rgba(126, 190, 255, 0.45), transparent 55%),
-    radial-gradient(900px 620px at 88% 2%, rgba(196, 181, 253, 0.38), transparent 55%),
+    radial-gradient(1100px 620px at 12% -10%, rgba(0, 0, 0, 0.045), transparent 55%),
+    radial-gradient(900px 620px at 88% 2%, rgba(0, 0, 0, 0.03), transparent 55%),
     linear-gradient(180deg, var(--bg-from) 0%, var(--bg-via) 45%, var(--bg-to) 100%);
   background-attachment: fixed;
 }
 
 ::selection {
-  background: rgba(109, 74, 255, 0.22);
-  color: #0f1b4c;
+  background: rgba(10, 10, 10, 0.16);
+  color: #0a0a0a;
 }
 
 ::-webkit-scrollbar {
@@ -50,11 +54,11 @@ body {
   height: 10px;
 }
 ::-webkit-scrollbar-track {
-  background: #ede9ff;
+  background: #f4f4f5;
 }
 ::-webkit-scrollbar-thumb {
-  background: #a5a8d8;
-  border: 2px solid #ede9ff;
+  background: #a1a1aa;
+  border: 2px solid #f4f4f5;
   border-radius: 9999px;
 }
 
@@ -65,15 +69,15 @@ body {
 
 @layer components {
   .glass {
-    @apply rounded-[24px] border border-white/70 bg-white/70 shadow-glass backdrop-blur-xl;
+    @apply rounded-[24px] border border-border bg-surface/70 shadow-glass backdrop-blur-xl;
   }
 
   .glass-soft {
-    @apply rounded-[20px] border border-white/60 bg-white/55 shadow-soft backdrop-blur-md;
+    @apply rounded-[20px] border border-border bg-surface/55 shadow-soft backdrop-blur-md;
   }
 
   .glass-input {
-    @apply w-full rounded-2xl border border-white/70 bg-white/70 px-4 py-2.5 text-sm text-ink shadow-sm outline-none transition placeholder:text-muted/60 focus:border-accent/60 focus:ring-4 focus:ring-accent/15;
+    @apply w-full rounded-2xl border border-border bg-surface/80 px-4 py-2.5 text-sm text-ink shadow-sm outline-none transition placeholder:text-muted/60 focus:border-primary/60 focus:ring-4 focus:ring-primary/15;
   }
 
   .field-label {
@@ -85,19 +89,19 @@ body {
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-accent px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-accent/25 transition hover:bg-accent-strong disabled:cursor-not-allowed disabled:bg-[#D8D4F1] disabled:text-[#77738F] disabled:shadow-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-black/15 transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#6B7280] disabled:shadow-none;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-white/70 bg-white/60 px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-white/85;
+    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-white/70 px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-white;
   }
 
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-white/70 bg-white/55 px-3 py-1.5 text-xs font-medium text-ink transition hover:border-accent/40 hover:bg-white/85;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-white/55 px-3 py-1.5 text-xs font-medium text-ink transition hover:border-primary/30 hover:bg-white;
   }
 
   .chip-active {
-    @apply border-accent/30 bg-accent text-white shadow-md shadow-accent/25 hover:bg-accent-strong;
+    @apply border-primary bg-primary text-primary-foreground shadow-md shadow-black/15 hover:bg-primary-hover;
   }
 
   .section-title {
@@ -109,19 +113,19 @@ body {
   }
 
   .link-accent {
-    @apply font-semibold text-accent underline-offset-4 transition hover:underline;
+    @apply font-semibold text-primary underline-offset-4 transition hover:underline;
   }
 
   .status-success {
-    @apply border border-emerald-200 bg-emerald-50 text-emerald-800;
+    @apply border border-border bg-[#F4F4F5] text-ink;
   }
 
   .status-warning {
-    @apply border border-amber-300 bg-amber-50 text-amber-900;
+    @apply border border-primary/20 bg-white text-ink;
   }
 
   .status-danger {
-    @apply border border-rose-300 bg-rose-50 text-rose-800;
+    @apply border border-primary bg-primary text-primary-foreground;
   }
 }
 
@@ -142,7 +146,7 @@ input[type="range"] {
   background: linear-gradient(
     to right,
     rgb(var(--primary)) var(--range-progress, 0%),
-    #e4e0fb var(--range-progress, 0%)
+    rgb(var(--border)) var(--range-progress, 0%)
   );
   cursor: pointer;
 }
@@ -155,7 +159,7 @@ input[type="range"]::-webkit-slider-thumb {
   border-radius: 9999px;
   background: rgb(var(--primary));
   border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 input[type="range"]::-moz-range-thumb {
@@ -164,7 +168,7 @@ input[type="range"]::-moz-range-thumb {
   border-radius: 9999px;
   background: rgb(var(--primary));
   border: 2px solid #ffffff;
-  box-shadow: 0 2px 8px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
 input[type="date"]::-webkit-calendar-picker-indicator {
@@ -172,8 +176,12 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   cursor: pointer;
 }
 
+/* Keep Leaflet itself in the same monochrome language. */
+.leaflet-tile-pane {
+  filter: grayscale(1) contrast(0.92);
+}
 .leaflet-container {
-  background: #e0e7ff;
+  background: #e4e4e7;
   font-family: var(--font-jakarta), system-ui, sans-serif;
 }
 
@@ -184,14 +192,14 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 
   body {
     background: #ffffff !important;
-    color: #111827 !important;
+    color: #0a0a0a !important;
     background-image: none !important;
   }
 
   .glass,
   .glass-soft {
     background: #ffffff !important;
-    border: 1px solid #e5e7eb !important;
+    border: 1px solid #e4e4e7 !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
   }

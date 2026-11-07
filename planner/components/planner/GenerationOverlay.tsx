@@ -86,7 +86,7 @@ function OverlayPanel({
                   className={cn(
                     "grid h-7 w-7 shrink-0 place-items-center rounded-full border text-[11px]",
                     done
-                      ? "border-emerald-300 bg-emerald-100 text-emerald-700"
+                      ? "border-border bg-accent-soft text-ink   "
                       : active
                         ? "border-accent/30 bg-accent text-white"
                         : "border-border bg-white/40 text-muted  ",

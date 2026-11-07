@@ -7,8 +7,8 @@ import { todayISO } from "@/lib/dates";
 import type { Source } from "@/lib/schemas/plan";
 import type { ResearchResult } from "@/lib/search/tavily";
 
-const DEFAULT_MODEL = "gemini-3.5-flash-lite";
-const DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash";
+const DEFAULT_MODEL = "gemini-3.6-flash";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 
 let client: GoogleGenAI | null = null;
 
@@ -100,7 +100,7 @@ export async function generateStructured<S extends z.ZodType>(
   const cached = getCached<AiResult<z.output<S>>>(key);
   if (cached) {
     if (process.env.NODE_ENV !== "production") {
-      console.info("[WanderWise Gemini] cache hit");
+      console.info("[TripWise Gemini] cache hit");
     }
     return cached;
   }
@@ -140,7 +140,7 @@ export async function generateStructured<S extends z.ZodType>(
       isFallbackEligible(error)
     ) {
       if (process.env.NODE_ENV !== "production") {
-        console.warn(`[WanderWise Gemini] falling back from ${model} to ${fallbackModel}`);
+        console.warn(`[TripWise Gemini] falling back from ${model} to ${fallbackModel}`);
       }
       usedModel = fallbackModel;
       try {
@@ -190,7 +190,7 @@ export async function generateStructured<S extends z.ZodType>(
 
   if (!data) {
     if (process.env.NODE_ENV !== "production") {
-      console.warn(`[WanderWise Gemini] invalid output: ${invalidIssues}`);
+      console.warn(`[TripWise Gemini] invalid output: ${invalidIssues}`);
     }
     throw new AiError(
       "Gemini returned an invalid plan. This can happen occasionally — please try again.",
@@ -213,7 +213,7 @@ export async function generateStructured<S extends z.ZodType>(
 
   if (process.env.NODE_ENV !== "production") {
     console.info(
-      `[WanderWise Gemini] model=${usedModel} in=${result.usage.inputTokens} out=${result.usage.outputTokens} research=${input.research?.results.length ?? 0}`,
+      `[TripWise Gemini] model=${usedModel} in=${result.usage.inputTokens} out=${result.usage.outputTokens} research=${input.research?.results.length ?? 0}`,
     );
   }
 
@@ -242,7 +242,7 @@ function mapGeminiError(error: unknown): AiError {
 
   if (error instanceof ApiError) {
     if (process.env.NODE_ENV !== "production") {
-      console.warn(`[WanderWise Gemini] ${error.status}: ${error.message}`);
+      console.warn(`[TripWise Gemini] ${error.status}: ${error.message}`);
     }
 
     if (error.status === 401 || error.status === 403) {
@@ -276,7 +276,7 @@ function mapGeminiError(error: unknown): AiError {
   }
 
   if (process.env.NODE_ENV !== "production" && error instanceof Error) {
-    console.warn(`[WanderWise Gemini] ${error.message}`);
+    console.warn(`[TripWise Gemini] ${error.message}`);
   }
   return new AiError("Could not reach Gemini. Check your connection and try again.", 502);
 }

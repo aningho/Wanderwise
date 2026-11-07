@@ -7,17 +7,15 @@ import {
   Info,
   Loader2,
   Scissors,
-  ShieldCheck,
 } from "lucide-react";
 
 import { applyBudgetStyle, formatINR, type BudgetStyle } from "@/lib/budget";
-import { calculateBudget } from "@/lib/budgetEngine";
 import { BUDGET_STYLES } from "@/lib/constants";
 import type { TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
-const COLORS = ["#5b4bff", "#8b7cff", "#38bdf8", "#34d399", "#fbbf24", "#fb7185", "#64748b"];
+const COLORS = ["#0A0A0A", "#27272A", "#52525B", "#71717A", "#A1A1AA", "#D4D4D8", "#E4E4E7"];
 
 type ChartItem = {
   label: string;
@@ -48,7 +46,7 @@ function DonutChart({ items, total }: { items: ChartItem[]; total: number }) {
           cy="60"
           r={radius}
           fill="none"
-          stroke="rgba(124, 104, 255, 0.12)"
+          stroke="rgba(10, 10, 10, 0.12)"
           strokeWidth="14"
         />
         {segments.map((segment) => (
@@ -83,45 +81,23 @@ export function BudgetSection({
   onQuickWhatIf,
   whatIfLoading,
   whatIfError,
-  strictBudget = false,
-  onRaiseBudget,
 }: {
   plan: TripPlan;
   onPlanChange: (plan: TripPlan) => void;
   onQuickWhatIf: (change: string) => void;
   whatIfLoading: boolean;
   whatIfError: string;
-  strictBudget?: boolean;
-  onRaiseBudget?: () => void;
 }) {
   const budget = plan.budget;
-  const strictSummary = calculateBudget(plan, { strict: strictBudget });
-  const strictUsed = strictSummary.targetMode === "per_person"
-    ? strictSummary.totalPerPerson
-    : strictSummary.totalGroup;
-  const strictCap = strictSummary.cap;
-  const strictPercent =
-    strictCap && strictCap > 0 ? Math.min(100, Math.round((strictUsed / strictCap) * 100)) : 0;
   const linesTotalGroup = budget.lines.reduce((sum, line) => sum + line.groupTotal.amount, 0);
   const reserveGroup = Math.max(0, budget.totalGroup.amount - linesTotalGroup);
-  const displayLines = strictBudget ? strictSummary.lines : budget.lines;
-  const displayReserveGroup = strictBudget ? strictSummary.reserveGroup : reserveGroup;
-  const displayReservePerPerson = strictBudget
-    ? strictSummary.reservePerPerson
-    : budget.emergencyReserve.amount;
-  const displayTotalGroup = strictBudget
-    ? strictSummary.totalGroup
-    : budget.totalGroup.amount;
-  const displayTotalPerPerson = strictBudget
-    ? strictSummary.totalPerPerson
-    : budget.totalPerPerson.amount;
   const chartItems: ChartItem[] = [
-    ...displayLines.map((line, index) => ({
+    ...budget.lines.map((line, index) => ({
       label: line.category,
       value: line.groupTotal.amount,
       color: COLORS[index % (COLORS.length - 1)],
     })),
-    { label: "Emergency reserve", value: displayReserveGroup, color: COLORS[COLORS.length - 1] },
+    { label: "Emergency reserve", value: reserveGroup, color: COLORS[COLORS.length - 1] },
   ];
 
   const StatusIcon =
@@ -139,93 +115,28 @@ export function BudgetSection({
     <PlanSection
       id="budget"
       title="Budget"
-      subtitle={`Per-person and group estimates, with a ${strictBudget ? "5" : "10"}% emergency reserve.`}
+      subtitle="Per-person and group estimates, with a 10% emergency reserve."
       icon={CircleDollarSign}
       action={
-        strictBudget ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-800">
-            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-            Strict budget
-          </span>
-        ) : (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
-              budget.status === "over"
-                ? "bg-rose-100 text-rose-700"
-                : budget.status === "within"
-                  ? "bg-emerald-100 text-emerald-700"
-                  : "bg-white/60 text-muted",
-            )}
-          >
-            <StatusIcon className="h-3 w-3" aria-hidden="true" />
-            {budget.status === "over"
-              ? `Over by ${formatINR(budget.overBy?.amount ?? 0)}`
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
+            budget.status === "over"
+              ? "border border-primary bg-white text-ink"
               : budget.status === "within"
-                ? "Within budget"
-                : "No target set"}
-          </span>
-        )
+                ? "bg-accent-soft text-ink"
+                : "bg-white/60 text-muted",
+          )}
+        >
+          <StatusIcon className="h-3 w-3" aria-hidden="true" />
+          {budget.status === "over"
+            ? `Over by ${formatINR(budget.overBy?.amount ?? 0)}`
+            : budget.status === "within"
+              ? "Within budget"
+              : "No target set"}
+        </span>
       }
     >
-      {strictBudget ? (
-        <div className="rounded-2xl border border-emerald-300/60 bg-emerald-50/70 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-xs font-bold text-emerald-900">
-              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              Strict budget ✓
-            </p>
-            <p className="text-[10px] font-semibold text-emerald-900">
-              {strictCap
-                ? `${formatINR(strictUsed)} of ${formatINR(strictCap)} used${
-                    strictSummary.remaining !== null
-                      ? `, ${formatINR(Math.max(0, strictSummary.remaining))} left`
-                      : ""
-                  }`
-                : "Enter a budget to use strict budget"}
-            </p>
-          </div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/80">
-            <div
-              className={cn(
-                "h-full rounded-full transition-all",
-                strictSummary.status === "over" ? "bg-rose-500" : "bg-emerald-500",
-              )}
-              style={{ width: `${strictPercent}%` }}
-            />
-          </div>
-          {strictSummary.status === "over" ? (
-            <div className="mt-2 rounded-xl border border-rose-200/70 bg-white/70 p-2.5 text-[10px] leading-relaxed text-rose-800">
-              We couldn&apos;t fit this trip into{" "}
-              {strictCap ? formatINR(strictCap) : "the budget"}. The lowest we could get with
-              current choices is {formatINR(strictUsed)}. Try removing a stop/day, choosing a
-              closer destination, or raising the budget.
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {["Remove one stop or day", "Pick a closer destination"].map((fix) => (
-                  <button
-                    key={fix}
-                    type="button"
-                    onClick={() => onQuickWhatIf(fix)}
-                    disabled={whatIfLoading}
-                    className="chip text-[9px] disabled:opacity-50"
-                  >
-                    {fix}
-                  </button>
-                ))}
-                {onRaiseBudget ? (
-                  <button
-                    type="button"
-                    onClick={onRaiseBudget}
-                    className="chip text-[9px]"
-                  >
-                    Raise the budget to {formatINR(strictUsed)}
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="field-label">Budget style</p>
@@ -258,7 +169,7 @@ export function BudgetSection({
 
       <div className="grid gap-4 lg:grid-cols-[230px_1fr]">
         <div>
-          <DonutChart items={chartItems} total={displayTotalGroup} />
+          <DonutChart items={chartItems} total={budget.totalGroup.amount} />
           <ul className="mt-3 space-y-1.5">
             {chartItems.map((item) => (
               <li key={item.label} className="flex items-center justify-between gap-2 text-[10px]">
@@ -285,7 +196,7 @@ export function BudgetSection({
                 </tr>
               </thead>
               <tbody>
-                {displayLines.map((line) => (
+                {budget.lines.map((line) => (
                   <tr key={line.category} className="border-b border-border last:border-0 ">
                     <th scope="row" className="py-2.5 pr-2 font-medium text-ink">{line.category}</th>
                     <td className="py-2.5 text-right tabular-nums text-ink">
@@ -300,24 +211,22 @@ export function BudgetSection({
                   </tr>
                 ))}
                 <tr className="border-b border-border ">
-                  <th scope="row" className="py-2.5 pr-2 font-medium text-ink">
-                    Emergency reserve ({strictBudget ? "5" : "10"}%)
-                  </th>
+                  <th scope="row" className="py-2.5 pr-2 font-medium text-ink">Emergency reserve (10%)</th>
                   <td className="py-2.5 text-right tabular-nums text-ink">
                     <span className="inline-flex items-center gap-1">
-                      {formatINR(displayReservePerPerson)}
+                      {formatINR(budget.emergencyReserve.amount)}
                       <CostBadge kind="estimate" />
                     </span>
                   </td>
-                  <td className="py-2.5 text-right tabular-nums text-muted">{formatINR(displayReserveGroup)}</td>
+                  <td className="py-2.5 text-right tabular-nums text-muted">{formatINR(reserveGroup)}</td>
                 </tr>
                 <tr className="border-t-2 border-accent/30">
                   <th scope="row" className="py-3 pr-2 font-extrabold text-ink">Total</th>
                   <td className="py-3 text-right font-extrabold tabular-nums text-ink">
-                    {formatINR(displayTotalPerPerson)}
+                    {formatINR(budget.totalPerPerson.amount)}
                   </td>
                   <td className="py-3 text-right font-extrabold tabular-nums text-ink">
-                    {formatINR(displayTotalGroup)}
+                    {formatINR(budget.totalGroup.amount)}
                   </td>
                 </tr>
               </tbody>
@@ -332,8 +241,8 @@ export function BudgetSection({
       </div>
 
       {budget.status === "over" ? (
-        <div className="mt-4 rounded-2xl border border-rose-200/70 bg-rose-50/60 p-3">
-          <p className="flex items-center gap-2 text-xs font-bold text-rose-800">
+        <div className="mt-4 rounded-2xl border border-border bg-accent-soft p-3  ">
+          <p className="flex items-center gap-2 text-xs font-bold text-ink ">
             <Scissors className="h-3.5 w-3.5" aria-hidden="true" />
             How to cut costs
           </p>
@@ -352,7 +261,7 @@ export function BudgetSection({
             ))}
           </div>
           {whatIfError ? (
-            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-rose-700">
+            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-ink ">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
               {whatIfError}
             </p>

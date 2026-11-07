@@ -21,28 +21,14 @@ const caveat = Caveat({
   display: "swap",
 });
 
-const siteDescription =
-  "An AI travel planner that turns a few preferences into a realistic, safety-aware day-by-day trip.";
-
 export const metadata: Metadata = {
   title: `${APP_NAME} — plan your perfect journey`,
-  description: siteDescription,
-  icons: { icon: "/icon.svg" },
-  openGraph: {
-    title: `${APP_NAME} — plan your perfect journey`,
-    description: siteDescription,
-    siteName: APP_NAME,
-    type: "website",
-  },
-  twitter: {
-    card: "summary",
-    title: `${APP_NAME} — plan your perfect journey`,
-    description: siteDescription,
-  },
+  description:
+    "An AI travel planner that turns a few preferences into a realistic, safety-aware day-by-day trip.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#f4f1ff",
+  themeColor: "#FFFFFF",
 };
 
 export default function RootLayout({

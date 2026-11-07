@@ -23,16 +23,6 @@ const optionalDate = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a YYYY-MM-DD date")
   .optional();
 
-export const tripStopSchema = z
-  .object({
-    city: z.string().trim().min(1).max(120),
-    country: z.string().trim().max(120).optional(),
-    nights: z.number().int().min(0).max(21).optional(),
-  })
-  .strict();
-
-export type TripStop = z.infer<typeof tripStopSchema>;
-
 export const tripRequestSchema = z
   .object({
     mode: z.enum(["plan", "discover", "surprise"]).optional(),
@@ -42,9 +32,6 @@ export const tripRequestSchema = z
     endDate: optionalDate,
     days: z.number().int().min(1).max(21).optional(),
     travelType: z.enum(TRAVEL_TYPES).optional(),
-    stops: z.array(tripStopSchema).max(6).optional(),
-    autoOrderStops: z.boolean().optional(),
-    strictBudget: z.boolean().optional(),
     people: z.number().int().min(1).max(30).optional(),
     budget: z.number().min(0).max(1_000_000_000).optional(),
     budgetMode: z.enum(["per_person", "total"]).optional(),
@@ -91,46 +78,13 @@ export const tripRequestSchema = z
     unusualness: z.number().int().min(0).max(100).optional(),
     budgetStyle: z.enum(BUDGET_STYLES).optional(),
   })
-  .strict()
-  .superRefine((value, ctx) => {
-    if (!value.stops?.length) return;
-    if (value.stops.length < 2) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["stops"],
-        message: "Add at least two stops for a multi-city trip",
-      });
-    }
-    for (let index = 1; index < value.stops.length; index += 1) {
-      if (
-        value.stops[index].city.trim().toLowerCase() ===
-        value.stops[index - 1].city.trim().toLowerCase()
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["stops", index, "city"],
-          message: "Adjacent stops must be different",
-        });
-      }
-    }
-    const nights = value.stops.reduce((sum, stop) => sum + (stop.nights ?? 0), 0);
-    if (value.days && nights > value.days) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["stops"],
-        message: "Total nights cannot be more than the total days",
-      });
-    }
-  });
+  .strict();
 
 export type TripRequest = z.infer<typeof tripRequestSchema>;
 
 export const emptyTripRequest: TripRequest = {
   mode: "plan",
   travelType: "Round Trip",
-  stops: [],
-  autoOrderStops: true,
-  strictBudget: false,
   people: 1,
   budgetMode: "total",
   travelModes: ["No preference"],

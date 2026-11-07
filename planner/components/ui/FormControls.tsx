@@ -347,7 +347,7 @@ export function ChipGroup({
         })}
       </div>
       {hint ? <p className="field-hint">{hint}</p> : null}
-      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-amber-700" aria-live="polite">
+      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-ink " aria-live="polite">
         {notice}
       </p>
     </div>
@@ -530,7 +530,7 @@ export function InlineWarning({ children }: { children: ReactNode }) {
   return (
     <div
       role="status"
-      className="flex items-start gap-2 rounded-xl border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+      className="flex items-start gap-2 rounded-xl border border-primary/20 bg-white px-3 py-2 text-[11px] leading-relaxed text-ink"
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>{children}</span>

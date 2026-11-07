@@ -1,95 +1,45 @@
-# Decisions made while building WanderWise
+# Decisions made while building TripWise
 
 These are the choices I made where the brief left room. Change any of them freely.
 
-## Change request #3 (current)
-
-- **Restored the pre-monochrome palette from git history (`43459ca`).** The sky/lavender page
-  gradient, indigo/violet primaries, violet shadows, colorful hero SVG, violet map markers,
-  restored budget-chart shades and green/amber/rose status colors are back. Dark mode stays
-  removed: no toggle, no theme script, no `darkMode` and no `dark:` classes.
-- **New components use the same palette.** Login/signup, My Trips, dialogs, toasts and the
-  avatar menu all use the CSS/Tailwind tokens rather than monochrome styles.
-- **Enrichment is split out of plan generation.** `/api/enrich/hotels`,
-  `/api/enrich/transport` and `/api/enrich/food` run in parallel after the plan appears, each
-  with `maxDuration = 60`. This keeps the existing quick-plan path intact and avoids one slow
-  request.
-- **Tavily is the only source of live details.** The server builds focused queries, tries
-  MakeMyTrip first where configured, falls back to the domain lists in `lib/ai/sources.ts`,
-  optionally uses Tavily Extract, and validates every returned item's `sourceUrl` against the
-  actual Tavily result URLs. Gemini only organizes the supplied text. Items with no verifiable
-  source are dropped and the section shows NA / Retry.
-- **Booking links are real source URLs or plain category pages.** I did not guess MakeMyTrip
-  deep-link parameters. If no verified deep link exists, the Book button uses the plain
-  MakeMyTrip hotels/trains/buses/flights page. No affiliate IDs are added.
-- **Enrichment caching is 30 minutes.** Search and final enrichment results are cached; this
-  reduces Tavily/Gemini credit use. A plan can still use roughly 6–12 searches across the three
-  sections, plus optional Extract credits. Reduce query counts/results or lengthen the cache if
-  needed.
-- **Live data can be missing.** MakeMyTrip is dynamic and Tavily snippets may have no current
-  price. The UI intentionally shows NA and the previous approximate plan estimate rather than
-  inventing a hotel, fare or rating.
-- **Home and Planner are separate routes.** `/` is hero/marketing only; `/planner` contains the
-  form. Planner links use `/planner`, not `/#planner`. Form state persists in the Zustand store
-  across client navigation and is reset only by Clear form or after a plan is generated/saved.
-- **The WanderWise rename covered 60 occurrences in 30 files.** `package.json` is now
-  `wanderwise`, `NEXT_PUBLIC_APP_NAME` defaults to WanderWise, and all prompts/docs/UI changed.
-  The two remaining old-name references are intentionally inside the one-time storage migration.
-- **Storage keys migrated once.** `lib/storageMigration.ts` copies every old `tripwise:*`
-  localStorage/sessionStorage key to `wanderwise:*`, then removes the old key. It runs before
-  app storage helpers read data and from AuthProvider/importer.
-- **Sign in and sign up are separate routes.** `/login` and `/signup` default `next` to `/trips`
-  and preserve a validated same-site `next` when cross-linking. The tabbed page is gone.
-- **My Trips no longer redirects signed-out users.** It shows an explanation and benefits, plus
-  a legacy-local-trips note. A skeleton hides the explanation while the auth session loads.
-- **New guest plans use sessionStorage, not localStorage.** They are viewable in the tab and
-  survive refresh, but saving to My Trips requires an account. The save dialog has Sign in /
-  Create account / Not now; there is no keep-on-device option. Legacy local trips are read only
-  for import after login.
-- **The pending plan is completed after auth.** The plan is stored in sessionStorage while the
-  user signs in/up, then saved to Supabase and removed from session storage. The default post-auth
-  destination is `/trips`, while the save dialog returns to the plan.
-- **Hotel/transport choices update the budget; food can be applied as an approximate estimate.**
-  The selected hotel defaults to the best-value card and replaces the accommodation line.
-  Transport choice replaces the transport line (doubled for round trips). Food uses an explicit
-  average-price button because “per dish” and “for two” prices are not directly comparable.
-- **Itinerary link-up is read-only.** The day view shows the chosen hotel and food place names;
-  it does not rewrite the generated itinerary text.
-
 ## Change request #2
 
-- **Monochrome theme was later reverted in #3.** The sky-blue/lavender palette returned; dark
-  mode remains removed. See the current decisions above.
-- **Hero art and map tiles were restored to color in #3.** The grayscale filter is gone.
+- **One monochrome light theme.** I removed the theme toggle, theme script, theme storage key,
+  all `dark:` classes, the `.dark` CSS block and `darkMode` from Tailwind. All colors live in
+  CSS variables and are mapped once in `tailwind.config.ts`. Status UI uses icons, bold text
+  and filled/outlined styles instead of red/green/yellow.
+- **Hero art is grayscale.** `public/hero.svg` was recolored with a luminance pass and the
+  `<img>` also has `grayscale contrast-[0.95]`. The map tiles are filtered to grayscale and the
+  pins/route are black.
 - **Simple mode now fills the third desktop column.** The unique-trip card moved into the main
   grid, its textarea grows with the row and its counter sits below the textarea. Tablet spans
   two columns; mobile stacks. Trip Basics and People & Budget use `mt-auto` for their final
   helper notes.
-- **Supabase email auth + optional cloud trips.** The UI only uses `lib/trips`.
-  `@supabase/ssr` handles cookies; `proxy.ts` refreshes claims because the project uses Next.js
-  16. The schema is in `supabase/schema.sql`. New guest plans use sessionStorage; signed-in
-  trips use the table.
-- **Missing Supabase env = guest planning still works.** Auth screens explain that env vars are
-  missing. `/trips` always shows the signed-out explanation instead of redirecting; with Supabase
-  configured, signing in fills it with cloud trips.
+- **Supabase email auth + optional cloud trips.** Guests keep localStorage; signed-in users use
+  the `trips` table. The UI only uses `lib/trips`. `@supabase/ssr` handles cookies; `proxy.ts`
+  refreshes claims because the project uses Next.js 16. The schema is in
+  `supabase/schema.sql`.
+- **Missing Supabase env = guest mode, not a broken app.** The `/login` page explains that auth
+  needs env vars, and `/trips` renders guest trips instead of redirecting when auth is not
+  configured. When Supabase is configured, `/trips` redirects logged-out visitors to
+  `/login?next=/trips`.
 - **Publishable-key naming is supported.** The client accepts
   `NEXT_PUBLIC_SUPABASE_ANON_KEY` or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The service role
   key is never referenced anywhere.
-- **Save flow requires an account.** Plans generated while logged out are kept in
-  sessionStorage so the result page can open in that tab. Clicking **Save** opens Sign in /
-  Create account / Not now; there is no keep-on-device option. The pending plan is kept in
-  sessionStorage during login, then written to the account and removed from browser storage.
-- **Cloud trips are never mirrored to localStorage.** A successful cloud save removes same-id
-  session and legacy-local copies, and imports remove successfully imported local trips. This
-  avoids leaving account data on a shared computer.
+- **Save flow is explicit for guests.** Plans generated while logged out are still saved
+  locally so the result page can open. Clicking **Save** as a guest opens the sign-in /
+  create-account / keep-on-device dialog. The pending plan is kept in sessionStorage during
+  login, then written to the account and removed from localStorage.
+- **Cloud trips are never mirrored to localStorage.** A successful cloud save removes a
+  same-id guest copy, and imports remove successfully imported local trips. This avoids
+  leaving account data on a shared computer.
 - **RLS is the authorization layer.** The browser uses the anon/publishable key only. The four
   owner policies in `supabase/schema.sql` protect select/insert/update/delete.
 - **Delete uses a modal.** My Trips has optimistic rename/delete updates that roll back on
   error and a confirmation dialog before deletion.
-- **Auth routing is client-aware, not a global redirect.** The proxy refreshes the session but
-  does not force login globally, because guests must still plan and use the AI routes. `/trips`
-  is a client gate with a skeleton while the session loads, then either the explanation page or
-  the cloud library.
+- **Auth route guard is in the page, not the proxy.** The proxy refreshes the session but does
+  not force login globally, because guests must still be able to plan and use the AI routes.
+  `/trips` checks `getClaims()` server-side.
 
 ## Stack and providers
 
@@ -99,7 +49,7 @@ These are the choices I made where the brief left room. Change any of them freel
   a student to read.
 - **Google Gemini via `@google/genai` 2.32**, using `models.generateContent` with
   `responseMimeType: "application/json"` and a JSON Schema generated from zod. The default
-  `GEMINI_MODEL` is `gemini-3.5-flash-lite`, with `gemini-3.6-flash` as a fallback. These are
+  `GEMINI_MODEL` is `gemini-3.6-flash`, with `gemini-3.5-flash-lite` as a fallback. These are
   explicit stable IDs rather than `-latest` aliases; during testing the `gemini-flash-latest`
   alias returned 503 high-demand errors. Both models are configurable.
 - **Gemini requests are bounded**: the SDK's default five retry attempts are disabled, a
@@ -142,7 +92,7 @@ These are the choices I made where the brief left room. Change any of them freel
   “Not this one” clicks don’t bounce back to a place already rejected. Starting a new
   Surprise Me clears the list.
 - **Advanced Mode defaults ON on desktop.** On a first mobile visit with no saved preference,
-  it collapses to Simple. The user’s choice is stored in `wanderwise:advanced`.
+  it collapses to Simple. The user’s choice is stored in `tripwise:advanced`.
 - **The “More interests” popup is a native `<dialog>`**, giving focus handling and Escape
   behaviour for free without a focus-trap dependency.
 - **Interest cap is 5 in the UI** but the server allows 20. The UI shows a friendly notice
@@ -198,9 +148,8 @@ These are the choices I made where the brief left room. Change any of them freel
   library. It prints all itinerary days via a print-only block.
 - **Copy plan uses the Clipboard API** with a friendly fallback message if the browser denies
   clipboard access.
-- **New guest trips live in sessionStorage** for the current tab, max 10. Legacy localStorage
-  trips are retained only for the one-time import prompt. Signed-in trips live in Supabase behind
-  RLS; the same `lib/trips` API hides the difference from the UI.
+- **Guest trips live in localStorage** (max 50), with per-trip checklist keys. Signed-in trips
+  live in Supabase behind RLS; the same `lib/trips` API hides the difference from the UI.
 - **My Trips supports inline rename, duplicate, optimistic updates with rollback, and a
   confirmation dialog before delete**.
 - **Map links and booking links are static search links** (IRCTC, Google Flights search,
@@ -212,42 +161,6 @@ These are the choices I made where the brief left room. Change any of them freel
 - **Native date/time inputs** are used instead of a picker dependency.
 - **No passport number, exact DOB, sex or marital status fields** exist anywhere; the
   documents card explicitly says so.
-
-## Change request #4 decisions and known limits
-
-- **HasData AI Overview costs 10 credits**, not 5 as the earlier rough guide suggested; the
-  official docs confirm 10. SERP Light is 5, SERP full 10 and Flights 15.
-- **HasData parsers are unverified against live data.** The docs do not publish complete
-  response examples for SERP, AI Overview or Flights. `lib/providers/hasdata.ts` parses
-  tolerantly, and `scripts/probe-hasdata.ts` is the verification step. Until it is run with a
-  real key, treat flight output as best-effort and keep Tavily as the fallback. There was no
-  key in this workspace, so no live probe was possible.
-- **HasData is now used in hotels, trains, flights and quick facts.** Hotel and train enrichment
-  add one SERP Light call to the Tavily research; transport adds one Google Flights call when
-  both IATA codes resolve; the quick-facts card uses SERP + AI Overview only when a pageToken is
-  returned. All remain optional and fall back to Tavily/NA.
-- **Hotel research is open-web + travel-site in parallel.** The old “MakeMyTrip first” rule is
-  gone. Results are merged by URL, hotels are de-duplicated by name+area, cheapest usable price
-  sorts first, and “Also check on” links are derived only from other real search result URLs.
-- **Multi-city is limited to 6 stops.** The form, request/plan schemas, route overview and prompt
-  support stops and legs. Generation is now two rounds: a route skeleton, then parallel per-city
-  day calls plus one non-itinerary meta call. If a city/meta call fails, the route falls back to
-  the legacy single structured call. Stops are geocoded for the numbered Leaflet route.
-  Multi-country visa notes remain research-dependent; Frankfurter supplies dated INR rates.
-- **Strict budget is code-calculated and unit-tested**, with a 5% reserve and zero shopping in
-  strict mode. The live plan automatically tries cheaper food, hotel and transport choices (three
-  rounds). Discover/Surprise filter out over-cap destinations, What-if shows a strict warning, and
-  the over-budget panel offers all three actions.
-- **Weather uses Open-Meteo plus a search-based typical fallback.** The cache is 6 hours. Dates
-  outside its 16-day window use Tavily + Gemini to extract typical monthly values and are labelled
-  “Typical weather, not a forecast”. The TypeScript `validateItinerary` checker sends one targeted
-  Gemini day correction for hard errors; remaining warnings stay visible.
-- **Transport comparison cards and mode switching are live**, and the whole provider bundle is
-  viewport-lazy. Train and flight still share one transport endpoint, so separate lazy skeletons
-  and the per-leg multi-city accordion remain pending. Car is omitted because no provider car-fare
-  source is integrated.
-- **Simple mode resets once via `wanderwise:formMode:v2`.** The old `wanderwise:advanced` value
-  is deliberately ignored, then the new choice is remembered.
 
 ## Things to review before “production”
 

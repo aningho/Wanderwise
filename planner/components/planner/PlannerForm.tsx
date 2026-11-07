@@ -110,12 +110,6 @@ export function PlannerForm() {
       return;
     }
 
-    const filledStops = (request.stops ?? []).filter((stop) => stop.city.trim());
-    if (activeTab === "plan" && request.travelType === "Multi-City" && filledStops.length < 2) {
-      setError("Add at least two stops for a Multi-City trip.");
-      return;
-    }
-
     setError("");
     const controller = new AbortController();
     controllerRef.current = controller;
@@ -124,7 +118,6 @@ export function PlannerForm() {
     try {
       const clean = stripEmpty({
         ...request,
-        stops: filledStops,
         mode: activeTab,
       }) as TripRequest;
 
@@ -139,22 +132,16 @@ export function PlannerForm() {
           seed: Date.now(),
           signal: controller.signal,
         });
-        reset();
         router.push(`/plan/${result.id}`);
         return;
       }
 
-      if (clean.to || filledStops.length >= 2) {
-        const firstStop = filledStops[0];
-        const destination = clean.to
-          ? { name: clean.to }
-          : {
-              name: firstStop.city,
-              region: firstStop.country || firstStop.city,
-              country: firstStop.country || "",
-            };
-        const result = await generatePlanAndSave(clean, destination, controller.signal);
-        reset();
+      if (clean.to) {
+        const result = await generatePlanAndSave(
+          clean,
+          { name: clean.to },
+          controller.signal,
+        );
         router.push(`/plan/${result.id}`);
         return;
       }
@@ -199,7 +186,7 @@ export function PlannerForm() {
     <>
       <form
         onSubmit={handleSubmit}
-        aria-label="WanderWise planner"
+        aria-label="TripWise planner"
         className="glass relative p-3 sm:p-5 lg:p-6"
       >
         <div className="flex flex-wrap items-center gap-3">
@@ -316,9 +303,7 @@ export function PlannerForm() {
           </p>
         ) : null}
 
-        {activeTab === "plan" &&
-        !request.to &&
-        !(request.stops ?? []).some((stop) => stop.city.trim()) ? (
+        {activeTab === "plan" && !request.to ? (
           <p className="mt-3 rounded-2xl bg-white/40 px-3 py-2 text-[11px] text-muted ">
             No destination? No problem. We&apos;ll recommend three places first, then build the
             itinerary you choose.
@@ -345,12 +330,12 @@ export function PlannerForm() {
         {warnings.length ? (
           <div
             role="status"
-            className="mt-4 space-y-1.5 rounded-2xl border border-amber-300/60 bg-amber-50/75 p-3"
+            className="mt-4 space-y-1.5 rounded-2xl border border-border bg-accent-soft p-3  "
           >
             {warnings.map((warning) => (
               <p
                 key={warning}
-                className="flex items-start gap-2 text-[11px] leading-relaxed text-amber-800"
+                className="flex items-start gap-2 text-[11px] leading-relaxed text-ink "
               >
                 <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {warning}
@@ -362,7 +347,7 @@ export function PlannerForm() {
         {error ? (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-2xl border border-rose-300/60 bg-rose-50/80 px-3 py-2.5 text-xs leading-relaxed text-rose-800"
+            className="mt-4 flex items-start gap-2 rounded-2xl border border-primary bg-primary px-3 py-2.5 text-xs leading-relaxed text-primary-foreground"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {error}

@@ -12,7 +12,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 const links = [
   { href: "/", label: "Home" },
   { href: "/explore", label: "Explore" },
-  { href: "/planner", label: "Planner" },
+  { href: "/#planner", label: "Planner" },
   { href: "/trips", label: "My Trips" },
   { href: "/safety", label: "Safety" },
   { href: "/about", label: "About" },
@@ -51,7 +51,7 @@ export function Navbar() {
             const active =
               link.href === "/"
                 ? pathname === "/"
-                : pathname === link.href || pathname.startsWith(`${link.href}/`);
+                : link.href !== "/#planner" && pathname.startsWith(link.href);
             return (
               <Link
                 key={link.href}

@@ -9,7 +9,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 function pinIcon(day: number | null, name: string) {
   const container = document.createElement("div");
   container.style.cssText =
-    "display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#5b4bff;color:#fff;font:700 11px ui-sans-serif,system-ui;border:2px solid white;box-shadow:0 3px 10px rgba(30,20,90,.35)";
+    "display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#0A0A0A;color:#fff;font:700 11px ui-sans-serif,system-ui;border:2px solid white;box-shadow:0 3px 10px rgba(0,0,0,.35)";
 
   const visual = document.createElement("span");
   visual.textContent = String(day ?? "•");
@@ -31,16 +31,16 @@ function pinIcon(day: number | null, name: string) {
   });
 }
 
-function popupContent(name: string, day: number | null, note?: string) {
+function popupContent(name: string, day: number | null) {
   const content = document.createElement("div");
   const heading = document.createElement("strong");
   heading.textContent = name;
   content.appendChild(heading);
 
-  if (day || note) {
+  if (day) {
     content.appendChild(document.createElement("br"));
     const line = document.createElement("span");
-    line.textContent = note ?? `Day ${day}`;
+    line.textContent = `Day ${day}`;
     content.appendChild(line);
   }
 
@@ -49,16 +49,8 @@ function popupContent(name: string, day: number | null, note?: string) {
 
 export default function PlanMap({ plan }: { plan: TripPlan }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const stopPins = (plan.stops ?? []).filter(
-    (stop) => stop.lat !== null && stop.lng !== null,
-  );
-  const useStopRoute = stopPins.length >= 2;
-  const hasCenter =
-    plan.map.center !== null || plan.map.pins.length > 0 || stopPins.length > 0;
-  const screenReaderPins =
-    (useStopRoute ? stopPins.map((stop) => stop.city) : plan.map.pins.map((pin) => pin.name)).join(
-      ", ",
-    ) || "none available";
+  const hasCenter = plan.map.center !== null || plan.map.pins.length > 0;
+  const screenReaderPins = plan.map.pins.map((pin) => pin.name).join(", ") || "none available";
 
   useEffect(() => {
     const container = containerRef.current;
@@ -67,17 +59,8 @@ export default function PlanMap({ plan }: { plan: TripPlan }) {
     const pins = plan.map.pins.filter(
       (pin) => Number.isFinite(pin.lat) && Number.isFinite(pin.lng),
     );
-    const stops = (plan.stops ?? []).filter(
-      (stop) => stop.lat !== null && stop.lng !== null,
-    );
-    const useStops = stops.length >= 2;
     const center =
-      plan.map.center ??
-      (useStops && stops[0]
-        ? { lat: stops[0].lat as number, lng: stops[0].lng as number }
-        : pins[0]
-          ? { lat: pins[0].lat, lng: pins[0].lng }
-          : null);
+      plan.map.center ?? (pins[0] ? { lat: pins[0].lat, lng: pins[0].lng } : null);
     if (!center) return;
 
     // Create and clean up Leaflet ourselves. This avoids container reuse errors when
@@ -92,36 +75,19 @@ export default function PlanMap({ plan }: { plan: TripPlan }) {
     }).addTo(map);
 
     const route: L.LatLngExpression[] = [];
-
-    if (useStops) {
-      stops.forEach((stop, index) => {
-        const lat = stop.lat as number;
-        const lng = stop.lng as number;
-        route.push([lat, lng]);
-        const marker = L.marker([lat, lng], {
-          icon: pinIcon(index + 1, stop.city),
-          title: stop.city,
-          alt: stop.city,
-        }).addTo(map);
-        marker.bindPopup(
-          popupContent(`${index + 1}. ${stop.city}`, null, `${stop.nights} nights`),
-        );
-      });
-    } else {
-      for (const pin of pins) {
-        route.push([pin.lat, pin.lng]);
-        const marker = L.marker([pin.lat, pin.lng], {
-          icon: pinIcon(pin.day, pin.name),
-          title: pin.name,
-          alt: pin.name,
-        }).addTo(map);
-        marker.bindPopup(popupContent(pin.name, pin.day));
-      }
+    for (const pin of pins) {
+      route.push([pin.lat, pin.lng]);
+      const marker = L.marker([pin.lat, pin.lng], {
+        icon: pinIcon(pin.day, pin.name),
+        title: pin.name,
+        alt: pin.name,
+      }).addTo(map);
+      marker.bindPopup(popupContent(pin.name, pin.day));
     }
 
     if (route.length > 1) {
       L.polyline(route, {
-        color: "#5b4bff",
+        color: "#0A0A0A",
         weight: 2,
         dashArray: "6 8",
         opacity: 0.75,

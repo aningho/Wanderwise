@@ -30,7 +30,7 @@ export function moneyLabel(amount: Money, perPerson = false): string {
 
 export function planToText(plan: TripPlan): string {
   const lines: string[] = [];
-  lines.push(`WanderWise PLAN — ${plan.destination.name}, ${plan.destination.region}`);
+  lines.push(`TRIPWISE PLAN — ${plan.destination.name}, ${plan.destination.region}`);
   lines.push(
     `Dates: ${formatDateRange(plan.facts.startDate, plan.facts.endDate)} · ${plan.facts.days} days · ${plan.facts.travellers} traveller(s) · ${plan.facts.tripType}`,
   );
@@ -75,6 +75,6 @@ export function planToText(plan: TripPlan): string {
   lines.push("SOURCES");
   for (const source of plan.sources) lines.push(`- ${source.title}: ${source.url}`);
   lines.push("");
-  lines.push("Generated with WanderWise. Verify prices, opening hours and safety advice before booking.");
+  lines.push("Generated with TripWise. Verify prices, opening hours and safety advice before booking.");
   return lines.join("\n");
 }

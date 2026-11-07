@@ -1,1 +1,1 @@
-export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "WanderWise";
+export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME?.trim() || "TripWise";

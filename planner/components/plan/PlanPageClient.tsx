@@ -8,13 +8,12 @@ import { Compass, Loader2, MapPinOff, Sparkles } from "lucide-react";
 import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { getTrip, saveTrip, type SavedTrip } from "@/lib/trips";
-import { migrateLegacyStorage } from "@/lib/storageMigration";
 import { errorMessage } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { PlanView } from "@/components/plan/PlanView";
 import { Modal } from "@/components/ui/Modal";
 
-const PENDING_KEY = "wanderwise:pending-save";
+const PENDING_KEY = "tripwise:pending-save";
 
 type PendingSave = {
   plan: TripPlan;
@@ -27,7 +26,7 @@ type SaveStatus = "idle" | "saving" | "saved" | "error";
 
 export function PlanPageClient({ id }: { id: string }) {
   const router = useRouter();
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, configured } = useAuth();
   const [trip, setTrip] = useState<SavedTrip | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -64,7 +63,6 @@ export function PlanPageClient({ id }: { id: string }) {
   // Finish a save that was paused while the guest signed in.
   useEffect(() => {
     if (!user || !trip || pendingHandled.current) return;
-    migrateLegacyStorage();
 
     let pending: PendingSave | null = null;
     try {
@@ -89,7 +87,7 @@ export function PlanPageClient({ id }: { id: string }) {
         setTrip(saved);
         setSaveStatus("saved");
         setSaveError("");
-        setToast("Trip saved to My Trips.");
+        setToast("Saved to your account.");
         try {
           window.sessionStorage.removeItem(PENDING_KEY);
         } catch {
@@ -153,7 +151,7 @@ export function PlanPageClient({ id }: { id: string }) {
       setTrip(saved);
       setSaveStatus("saved");
       showToast(
-        message ?? (saved.source === "cloud" ? "Trip saved to My Trips." : "Saved for this tab."),
+        message ?? (saved.source === "cloud" ? "Saved to your account." : "Saved on this device."),
       );
     } catch (error) {
       setSaveStatus("error");
@@ -174,14 +172,14 @@ export function PlanPageClient({ id }: { id: string }) {
 
   function saveNow() {
     if (!trip || authLoading) return;
-    if (!user) {
+    if (configured && !user) {
       setSaveDialogOpen(true);
       return;
     }
     void persistNow();
   }
 
-  function goToAuth(page: "login" | "signup") {
+  function goToLogin(mode: "signin" | "signup") {
     if (!trip) return;
     try {
       window.sessionStorage.setItem(
@@ -194,10 +192,12 @@ export function PlanPageClient({ id }: { id: string }) {
         } satisfies PendingSave),
       );
     } catch {
-      // The plan is still available in this tab's session storage.
+      // The trip is already on this device; login can still continue.
     }
     setSaveDialogOpen(false);
-    router.push(`/${page}?next=${encodeURIComponent(`/plan/${trip.id}`)}`);
+    router.push(
+      `/login?mode=${mode}&next=${encodeURIComponent(`/plan/${trip.id}`)}`,
+    );
   }
 
   if (loading) {
@@ -229,11 +229,11 @@ export function PlanPageClient({ id }: { id: string }) {
             Trip not found
           </h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-            This trip does not exist, belongs to another account, or was removed. Guest plans are
-            kept only in the browser tab where they were generated.
+            This trip does not exist, belongs to another account, or was removed. Guest trips live
+            only in the browser where they were created.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link href="/planner" className="btn-primary">
+            <Link href="/#planner" className="btn-primary">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Plan a new trip
             </Link>
@@ -256,38 +256,44 @@ export function PlanPageClient({ id }: { id: string }) {
         onSave={saveNow}
         saveStatus={saveStatus}
         saveError={saveError}
-        savedLabel={trip.source === "cloud" ? "your account" : "this tab"}
+        savedLabel={trip.source === "cloud" ? "your account" : "this device"}
       />
 
       <Modal
         open={saveDialogOpen}
         onClose={() => setSaveDialogOpen(false)}
-        title="Sign in to save this trip"
-        description="Your plan is ready, but saving needs a free WanderWise account so we can keep it safe for you. Sign in or create an account and we'll bring you right back to this plan."
+        title="Save this trip to your account?"
+        description="Sign in to sync it across devices, or keep it on this device only."
       >
         <div className="space-y-3">
           <button
             type="button"
-            onClick={() => goToAuth("login")}
+            onClick={() => goToLogin("signin")}
             className="btn-primary w-full text-xs"
           >
             Sign in
           </button>
           <button
             type="button"
-            onClick={() => goToAuth("signup")}
+            onClick={() => goToLogin("signup")}
             className="btn-secondary w-full text-xs"
           >
             Create account
           </button>
           <button
             type="button"
-            onClick={() => setSaveDialogOpen(false)}
+            onClick={() => {
+              setSaveDialogOpen(false);
+              void persistNow("Saved on this device.");
+            }}
             className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-muted transition hover:bg-accent-soft hover:text-ink"
           >
-            Not now
+            Keep on this device only
           </button>
         </div>
+        <p className="mt-4 text-[11px] leading-relaxed text-muted">
+          After you sign in, we&apos;ll return to this plan and finish saving it to your account.
+        </p>
       </Modal>
 
       {toast ? (

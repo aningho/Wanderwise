@@ -123,7 +123,7 @@ export default function SafetyPage() {
             href={`tel:${item.number}`}
             className="glass-soft flex items-center gap-3 p-3.5 transition hover:border-accent/40"
           >
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-rose-100 text-rose-700">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent-soft text-ink  ">
               <Phone className="h-4 w-4" aria-hidden="true" />
             </span>
             <span>
@@ -170,7 +170,7 @@ export default function SafetyPage() {
               />
             </div>
             {dateWarning ? (
-              <p role="status" className="rounded-xl bg-amber-50/80 p-2.5 text-[10px] leading-relaxed text-amber-800">
+              <p role="status" className="rounded-xl bg-accent-soft p-2.5 text-[10px] leading-relaxed text-ink  ">
                 {dateWarning}
               </p>
             ) : null}
@@ -193,7 +193,7 @@ export default function SafetyPage() {
           </form>
 
           {error ? (
-            <p role="alert" className="mt-3 rounded-xl bg-rose-50/80 p-2.5 text-[11px] leading-relaxed text-rose-800">
+            <p role="alert" className="mt-3 rounded-xl bg-accent-soft p-2.5 text-[11px] leading-relaxed text-ink  ">
               {error}
             </p>
           ) : null}
@@ -238,7 +238,7 @@ export default function SafetyPage() {
               </p>
             </div>
             {response.mock ? (
-              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-ink  ">
                 Sample data · mock mode
               </span>
             ) : null}
@@ -301,7 +301,7 @@ export default function SafetyPage() {
           <p className="mt-3 text-[10px] leading-relaxed text-muted">
             Confirm all safety details with official local sources before travelling. This lookup
             can miss recent changes.{" "}
-            <Link href="/planner" className="link-accent">
+            <Link href="/#planner" className="link-accent">
               Build a safety-aware trip plan
             </Link>
             .

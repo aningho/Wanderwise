@@ -5,7 +5,6 @@ import { Loader2, Sparkles, Wand2, X } from "lucide-react";
 
 import { runWhatIf } from "@/lib/client/api";
 import type { TripPlan } from "@/lib/schemas/plan";
-import type { DailyWeather } from "@/lib/schemas/weather";
 import { cn, errorMessage } from "@/lib/utils";
 import { PlanSection } from "@/components/plan/PlanSection";
 import { TextArea } from "@/components/ui/FormControls";
@@ -21,11 +20,9 @@ const QUICK_CHANGES = [
 export function WhatIfPanel({
   plan,
   onUpdated,
-  weatherByDate = {},
 }: {
   plan: TripPlan;
   onUpdated: (plan: TripPlan, changed: string[], notes: string) => void;
-  weatherByDate?: Record<string, DailyWeather>;
 }) {
   const [text, setText] = useState("");
   const [loading, setLoading] = useState(false);
@@ -49,22 +46,8 @@ export function WhatIfPanel({
     const controller = new AbortController();
     controllerRef.current = controller;
 
-    const weatherFacts = /rain|weather|sunrise|heat|storm|monsoon/i.test(clean)
-      ? Object.values(weatherByDate)
-          .slice(0, 3)
-          .map(
-            (day) =>
-              `${day.date}: ${day.summary}, rain ${day.rainChance ?? "NA"}%, sunrise ${day.sunrise ?? "NA"}, sunset ${day.sunset ?? "NA"}`,
-          )
-          .join("; ")
-      : "";
-    const effectiveChange = [clean, weatherFacts ? `Weather facts: ${weatherFacts}.` : ""]
-      .filter(Boolean)
-      .join(" ")
-      .slice(0, 300);
-
     try {
-      const response = await runWhatIf({ plan, change: effectiveChange }, controller.signal);
+      const response = await runWhatIf({ plan, change: clean }, controller.signal);
       onUpdated(response.plan, response.changed, response.notes);
       setNotes(response.notes);
       setText("");
@@ -139,12 +122,12 @@ export function WhatIfPanel({
       </form>
 
       {error ? (
-        <p role="alert" className="mt-2 rounded-xl bg-rose-50/80 p-2.5 text-[11px] text-rose-800">
+        <p role="alert" className="mt-2 rounded-xl bg-accent-soft p-2.5 text-[11px] text-ink  ">
           {error}
         </p>
       ) : null}
       {notes ? (
-        <p aria-live="polite" className="mt-2 rounded-xl bg-emerald-50/80 p-2.5 text-[11px] leading-relaxed text-emerald-800">
+        <p aria-live="polite" className="mt-2 rounded-xl bg-accent-soft p-2.5 text-[11px] leading-relaxed text-ink  ">
           {notes}
         </p>
       ) : null}

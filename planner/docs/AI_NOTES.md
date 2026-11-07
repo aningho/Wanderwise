@@ -1,6 +1,6 @@
 # AI notes — Gemini + Tavily in plain words
 
-WanderWise uses **two separate providers**:
+TripWise uses **two separate providers**:
 
 1. **Google Gemini** writes the JSON plan.
 2. **Tavily Search** finds current web information first.
@@ -52,7 +52,7 @@ the nature of the what-if change.
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 const response = await ai.models.generateContent({
-  model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
+  model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
   contents: JSON.stringify({ today, payload, research }),
   config: {
     systemInstruction: SYSTEM_PROMPT,
@@ -82,14 +82,14 @@ SDK's compatibility mapping.
 
 Every AI output field is required. Optional scalar values use `.nullable()` rather than
 `.optional()`, matching the existing plan/UI data model. If the JSON parse or zod validation
-fails, WanderWise retries once with a short “return only valid JSON” correction.
+fails, TripWise retries once with a short “return only valid JSON” correction.
 
 `response.text` is the generated JSON. We do **not** treat model-provided source URLs as
 trustworthy; the API routes replace them with Tavily's source list.
 
 ### Model
 
-The default is **`gemini-3.5-flash-lite`**, with **`gemini-3.6-flash`** as
+The default is **`gemini-3.6-flash`**, with **`gemini-3.5-flash-lite`** as
 `GEMINI_FALLBACK_MODEL`. Change either in `.env.local` to a model available to your account
 that supports structured output. The model name is never hardcoded into a component.
 
@@ -102,8 +102,8 @@ policy then made the UI look stuck at the final progress step. The app now:
 - caps each request at 90 seconds,
 - and makes one automatic fallback attempt on 404/429/5xx.
 
-A live plan completed in about 48 seconds, discovery in about 24 seconds, and safety in about
-5 seconds during testing. Free-tier latency can vary.
+A live plan with `gemini-3.6-flash` completed in about 48 seconds, discovery in about 24
+seconds, and safety in about 5 seconds. Free-tier latency can vary.
 
 Check the current model list and free-tier limits at:
 

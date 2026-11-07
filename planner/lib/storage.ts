@@ -1,14 +1,11 @@
 import type { DiscoverResult } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
-import { migrateLegacyStorage } from "@/lib/storageMigration";
 
-const DISCOVERY_KEY = "wanderwise:discovery";
-const SURPRISE_EXCLUDES_KEY = "wanderwise:surprise-excluded";
+const DISCOVERY_KEY = "tripwise:discovery";
+const SURPRISE_EXCLUDES_KEY = "tripwise:surprise-excluded";
 
 function storageAvailable(): boolean {
-  if (typeof window === "undefined" || !window.localStorage) return false;
-  migrateLegacyStorage();
-  return true;
+  return typeof window !== "undefined" && Boolean(window.localStorage);
 }
 
 function readJson<T>(key: string, fallback: T): T {
@@ -37,7 +34,6 @@ export type DiscoveryHandoff = {
 
 export function saveDiscoveryHandoff(handoff: DiscoveryHandoff): void {
   if (typeof window === "undefined") return;
-  migrateLegacyStorage();
   try {
     window.sessionStorage.setItem(DISCOVERY_KEY, JSON.stringify(handoff));
   } catch {
@@ -47,7 +43,6 @@ export function saveDiscoveryHandoff(handoff: DiscoveryHandoff): void {
 
 export function readDiscoveryHandoff(): DiscoveryHandoff | null {
   if (typeof window === "undefined") return null;
-  migrateLegacyStorage();
   try {
     const raw = window.sessionStorage.getItem(DISCOVERY_KEY);
     return raw ? (JSON.parse(raw) as DiscoveryHandoff) : null;
@@ -71,17 +66,13 @@ export function clearSurpriseExcludes(): void {
   if (storageAvailable()) window.localStorage.removeItem(SURPRISE_EXCLUDES_KEY);
 }
 
-const FORM_MODE_KEY = "wanderwise:formMode:v2";
-
-export function readStoredFormMode(): boolean | null {
+export function readStoredAdvanced(): boolean | null {
   if (!storageAvailable()) return null;
-  const value = window.localStorage.getItem(FORM_MODE_KEY);
-  if (value === "advanced") return true;
-  if (value === "simple") return false;
-  return null;
+  const value = window.localStorage.getItem("tripwise:advanced");
+  return value === null ? null : value === "true";
 }
 
-export function writeStoredFormMode(advanced: boolean): void {
+export function writeStoredAdvanced(value: boolean): void {
   if (!storageAvailable()) return;
-  window.localStorage.setItem(FORM_MODE_KEY, advanced ? "advanced" : "simple");
+  window.localStorage.setItem("tripwise:advanced", String(value));
 }

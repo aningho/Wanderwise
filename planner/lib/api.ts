@@ -61,7 +61,7 @@ export function apiErrorResponse(error: unknown): NextResponse {
     );
   }
 
-  console.error("[WanderWise API]", error);
+  console.error("[TripWise API]", error);
   return NextResponse.json(
     { error: "Something went wrong while creating your plan. Please try again." },
     { status: 500, headers: NO_STORE },

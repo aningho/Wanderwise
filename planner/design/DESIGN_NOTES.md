@@ -1,8 +1,8 @@
-# WanderWise design notes
+# TripWise design notes
 
-WanderWise uses one **light sky-blue and violet** theme. The glass cards, spacing, rounded
-corners, icons and animations are the original travel-dream design; the palette was restored
-from the pre-monochrome commit. Dark mode remains removed.
+TripWise uses one **light, monochrome** theme: white and warm-gray surfaces, near-black text
+and black as the only accent. The same glass cards, spacing, rounded corners, icons and
+animations remain from the original travel-dream design.
 
 ## Theme tokens
 
@@ -10,86 +10,90 @@ All values live in `app/globals.css`; Tailwind maps them in `tailwind.config.ts`
 
 | Token | Value | Used for |
 |---|---|---|
-| `--bg-from` / `--bg-via` / `--bg-to` | `#DFF2FF` → `#E9E3FF` → `#FBFAFF` | Full-page gradient |
+| `--bg-from` / `--bg-via` / `--bg-to` | `#FFFFFF` → `#F4F4F5` → `#E4E4E7` | Full-page gradient |
 | `--surface` | white, used at ~70% with blur | Glass surfaces |
-| `--border` | soft lavender-gray | Table/input separators |
-| `--text` | `#0F1B4C` | Headings and main text |
-| `--text-muted` | `#55618A` | Helper text and placeholders |
-| `--primary` | `#5B4BFF` | Buttons, active state, sliders, checkboxes |
-| `--primary-hover` | `#4F46E5` | Hover |
-| `--primary-foreground` | `#FFFFFF` | Text on violet |
-| `--accent-soft` | `#EDE9FF` | Active nav pill, tinted cards |
-| `--ring` | `#5B4BFF` | Focus rings |
+| `--border` | `#E4E4E7` | Cards and inputs |
+| `--text` | `#0A0A0A` | Headings and main text |
+| `--text-muted` | `#6B7280` | Helper text and placeholders |
+| `--primary` | `#0A0A0A` | Buttons, active state, sliders, checkboxes |
+| `--primary-hover` | `#27272A` | Hover |
+| `--primary-foreground` | `#FFFFFF` | Text on black |
+| `--accent-soft` | `#F4F4F5` | Active nav pill, tinted cards |
+| `--ring` | `#0A0A0A` | Focus rings |
 
-Status colors: emerald for success/within budget, amber for warnings/estimates, rose for
-errors. Icons and labels always accompany color.
+There is no dark theme, no theme provider, no `dark:` classes and no `prefers-color-scheme`
+branch. `color-scheme: light` is set once on `:root`.
 
 ## Glass recipe
 
 ```
 rounded-[24px]
-border border-white/70
-bg-white/70
-shadow-glass          // violet-tinted shadow
+border border-border
+bg-surface/70
+shadow-glass          // neutral rgba(0,0,0,0.18) at the deepest point
 backdrop-blur-xl
 ```
 
 `glass-soft` is the lighter version for planner cards and result sections. Icon tiles use
-`bg-accent-soft` with violet icons.
+`bg-accent-soft` with black icons.
 
 ## Hero
 
-- “Where to next?” stays in Plus Jakarta Sans. “next?” is italic violet with a hand-drawn
-  underline, paper plane and dashed flight path.
-- The colorful SVG at `public/hero.svg` is the original sky/sun/sea illustration. It is not
-  grayscaled.
-- Floating badges are neutral glass with violet/emerald icons.
-- Primary buttons are violet with white text; secondary buttons are white glass with a border.
+- “Where to next?” stays in Plus Jakarta Sans. “next?” stays italic in `#404040`; the
+  hand-drawn underline and paper plane are `#0A0A0A`; the dashed flight path is `#A1A1AA`.
+- The SVG illustration at `public/hero.svg` is recolored to grayscale and the image also uses
+  `grayscale contrast-[0.95]`.
+- Floating badges are neutral glass with black or gray icons.
+- Primary buttons are black with white text; secondary buttons are white with a gray border.
 
-## Home and planner
+## Navbar
 
-- `/` is marketing-only: hero, four badges, feature strip, three “How it works” steps and a
-  bottom CTA. There is no form.
-- `/planner` has a compact header and the full planner form.
-- The navbar’s Planner link goes to `/planner`; there is no scroll-to-section link.
-- Form state is held by Zustand and survives client navigation to Explore/Safety and back.
-  It resets after a plan is generated and saved, or when the user chooses Clear form.
+- Floating glass pill with logo, six links, search and account control.
+- Logged out: black **Sign In** button, linking to `/login?next=<current path>`.
+- Logged in: a black round avatar with the first letter of the email. The dropdown shows the
+  email, **My Trips** and **Sign out**.
+- Active links use a light-gray pill with black text. Mobile links collapse into a glass menu.
+- There is no theme toggle.
 
 ## Planner form
 
 - Three mode tabs, a Simple/Advanced dropdown, and six glass cards in Advanced mode.
-- Selected tabs, chips, segmented controls and sliders use violet.
+- Selected tabs, chips, segmented controls and slider fills are black with white text.
+- Sliders use a black filled track/thumb and a light-gray remaining track.
+- Icon tiles are light gray with black icons.
 - **Simple mode:** Trip Basics, People & Budget and the unique-trip card share a three-column
-  row on desktop. The textarea grows and its counter sits beneath it. Tablet spans two columns;
-  mobile stacks.
-- Helper notes use `mt-auto` to avoid unexplained bottom gaps.
-- Advanced mode keeps the six cards plus the unique-trip card inside Extra Options.
+  row on desktop. The unique-trip textarea grows to fill the card, with its counter beneath the
+  textarea. On tablet it spans the full width under the first two cards; on mobile it stacks.
+- Helper notes use `mt-auto` so cards of unequal content lengths do not leave unexplained
+  bottom gaps.
+- Advanced mode remains six cards, with the unique-trip card inside Extra Options.
 
 ## Result page
 
 - Same glass language and document-like sticky section nav.
-- Changed what-if items use violet highlights.
-- The budget donut uses the original blue/violet/green/amber/rose shades, with a labelled legend.
-- Leaflet tiles are colorful; markers and the route line are violet.
-- Hotel/transport/food enrichment sections use loading skeletons, NA empty states and Retry
-  buttons. Live prices are visually separated from estimates.
-- Status UI uses green, amber and rose with icons; it never relies on color alone.
-- Checklist progress uses emerald and real checkboxes.
+- Changed what-if items use a dark ring/background rather than a colored highlight.
+- The budget donut uses black-to-light-gray segments and a labelled legend.
+- Map tiles are grayscaled with CSS; markers and the route line are black.
+- Status UI is monochrome:
+  - Within budget: light-gray fill, check icon.
+  - Over budget: white fill with a black outline, alert icon.
+  - Warnings: white/light-gray with an alert triangle.
+  - Errors: filled black with white text and an alert triangle.
+- Checklist progress uses a black fill and real checkboxes.
 
 ## Auth screens
 
-- `/login` and `/signup` are separate glass cards; no tab switcher.
-- Primary actions are violet. Password show/hide controls, strength hint, error `role="alert"`
-  regions and confirmation/resend states match the same styles.
-- `/trips` shows a signed-out explanation with a locked bookmark, benefits and sign-in/create
-  buttons; it does not redirect immediately.
-- The guest plan banner is amber glass. Saving requires an account.
+- `/login`, `/forgot-password` and `/reset-password` use the same glass card and black/white
+  controls.
+- Sign in / Create account is a segmented black-pill control.
+- Errors use `role="alert"` with an alert icon; success/notice blocks use a check or mail icon.
+- “Continue as guest” returns to the planner and is visually secondary.
 
 ## Accessibility
 
 - Visible labels for every input; hints use `aria-describedby`.
-- Chips/toggles expose `aria-pressed`; errors and save status use `aria-live`.
-- Focus-visible outlines use the violet ring token.
-- Status colors are never the only signal.
+- Chips and toggles expose `aria-pressed`; error and save status regions use `aria-live`.
+- Focus-visible outlines use the black ring token.
+- Status colors are never the only signal: icons, bold labels and filled/outlined styles carry
+  the meaning too.
 - Modal dialogs use the native `<dialog>` element and Escape/backdrop close behavior.
-- Signed-out My Trips and auth pages show a skeleton while the session is loading.

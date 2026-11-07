@@ -3,74 +3,118 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Eye,
-  EyeOff,
-  Loader2,
-  Mail,
-  Sparkles,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, Loader2, Mail, Sparkles } from "lucide-react";
 
-import { authErrorMessage, emailSchema, passwordSchema } from "@/lib/auth/validation";
+import { emailSchema, passwordSchema, authErrorMessage } from "@/lib/auth/validation";
 import { useAuth } from "@/components/auth/AuthProvider";
+
+type Mode = "signin" | "signup";
+type Busy = "signin" | "signup" | "magic" | null;
+type SentKind = "confirm" | "magic" | null;
 
 export function LoginClient({
   nextPath,
   initialError = "",
+  initialMode = "signin",
 }: {
   nextPath: string;
   initialError?: string;
+  initialMode?: Mode;
 }) {
   const router = useRouter();
   const { user, loading, configured, supabase } = useAuth();
+  const [mode, setMode] = useState<Mode>(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [busy, setBusy] = useState<"password" | "magic" | null>(null);
+  const [busy, setBusy] = useState<Busy>(null);
   const [error, setError] = useState(initialError);
-  const [magicSent, setMagicSent] = useState(false);
+  const [sentKind, setSentKind] = useState<SentKind>(null);
+  const [sentEmail, setSentEmail] = useState("");
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     if (!loading && user) router.replace(nextPath);
   }, [loading, user, nextPath, router]);
 
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setTimeout(
+      () => setResendCooldown((seconds) => Math.max(0, seconds - 1)),
+      1000,
+    );
+    return () => window.clearTimeout(timer);
+  }, [resendCooldown]);
+
   function cleanError(message: string) {
     setError(message);
+    setNotice("");
   }
 
-  async function signIn(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy) return;
+  function switchMode(next: Mode) {
+    setMode(next);
+    setError("");
+    setNotice("");
+    setSentKind(null);
+  }
+
+  function validate(): boolean {
     const parsedEmail = emailSchema.safeParse(email);
     if (!parsedEmail.success) {
       cleanError(parsedEmail.error.issues[0]?.message ?? "Enter a valid email");
-      return;
+      return false;
     }
     const parsedPassword = passwordSchema.safeParse(password);
     if (!parsedPassword.success) {
       cleanError(parsedPassword.error.issues[0]?.message ?? "Enter a valid password");
-      return;
+      return false;
     }
+    return true;
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !validate()) return;
     if (!supabase) {
       cleanError("Supabase is not configured. Add the auth env vars and restart the dev server.");
       return;
     }
 
     setError("");
-    setBusy("password");
+    setNotice("");
+    setBusy(mode);
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
+
     try {
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (signInError) {
-        cleanError(authErrorMessage(signInError));
-        return;
+      if (mode === "signup") {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: redirectTo },
+        });
+        if (signUpError) {
+          cleanError(authErrorMessage(signUpError));
+          return;
+        }
+        if (data.session) {
+          router.replace(nextPath);
+          router.refresh();
+          return;
+        }
+        setSentEmail(email.trim());
+        setSentKind("confirm");
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) {
+          cleanError(authErrorMessage(signInError));
+          return;
+        }
+        router.replace(nextPath);
+        router.refresh();
       }
-      router.replace(nextPath);
-      router.refresh();
     } catch (caught) {
       cleanError(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
@@ -92,8 +136,9 @@ export function LoginClient({
 
     setError("");
     setBusy("magic");
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
+
     try {
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: { emailRedirectTo: redirectTo },
@@ -102,7 +147,8 @@ export function LoginClient({
         cleanError(authErrorMessage(otpError));
         return;
       }
-      setMagicSent(true);
+      setSentEmail(email.trim());
+      setSentKind("magic");
     } catch (caught) {
       cleanError(caught instanceof Error ? caught.message : "Something went wrong.");
     } finally {
@@ -110,27 +156,73 @@ export function LoginClient({
     }
   }
 
-  if (magicSent) {
+  async function resendConfirmation() {
+    if (!supabase || resendCooldown > 0) return;
+    setError("");
+    setNotice("");
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(nextPath)}`;
+    const { error: resendError } = await supabase.auth.resend({
+      type: "signup",
+      email: sentEmail,
+      options: { emailRedirectTo: redirectTo },
+    });
+    if (resendError) {
+      cleanError(authErrorMessage(resendError));
+      return;
+    }
+    setResendCooldown(60);
+    setNotice("Confirmation email resent. Check your inbox.");
+  }
+
+  if (sentKind) {
     return (
       <div className="glass p-6 sm:p-8">
         <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-ink">
           <Mail className="h-6 w-6" aria-hidden="true" />
         </span>
-        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">Check your email</h1>
+        <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">
+          {sentKind === "confirm" ? "Check your email to confirm" : "Check your email for a magic link"}
+        </h1>
         <p className="mt-2 text-sm leading-relaxed text-muted">
-          We sent a sign-in link to <span className="font-semibold text-ink">{email.trim()}</span>.
-          Open it on this device to finish signing in.
+          We sent a link to <span className="font-semibold text-ink">{sentEmail}</span>. Open it on
+          this device to finish signing in.
         </p>
+        {error ? (
+          <p role="alert" className="status-danger mt-4 flex items-start gap-2 rounded-xl px-3 py-2 text-xs">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        ) : null}
+        {notice ? (
+          <p role="status" aria-live="polite" className="status-success mt-4 rounded-xl px-3 py-2 text-xs">
+            {notice}
+          </p>
+        ) : null}
         <div className="mt-5 flex flex-wrap gap-2">
-          <button type="button" onClick={() => setMagicSent(false)} className="btn-primary text-xs">
-            Use a different email
+          {sentKind === "confirm" ? (
+            <button
+              type="button"
+              onClick={resendConfirmation}
+              disabled={resendCooldown > 0}
+              className="btn-secondary text-xs"
+            >
+              {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : "Resend email"}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              setSentKind(null);
+              setError("");
+              setNotice("");
+            }}
+            className="btn-primary text-xs"
+          >
+            Back to sign in
           </button>
-          <Link href="/planner" className="btn-secondary text-xs">
-            Continue without an account
-          </Link>
         </div>
         <p className="mt-4 text-[11px] leading-relaxed text-muted">
-          The built-in Supabase email sender has a low hourly limit. If nothing arrives, wait a
+          The built-in Supabase email service has a low hourly limit. If nothing arrives, wait a
           little and try again.
         </p>
       </div>
@@ -140,9 +232,13 @@ export function LoginClient({
   return (
     <div className="glass p-6 sm:p-8">
       <p className="text-xs font-bold uppercase tracking-[0.18em] text-accent">Your account</p>
-      <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink">Welcome back</h1>
+      <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-ink">
+        {mode === "signin" ? "Welcome back" : "Create your account"}
+      </h1>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Sign in to see your saved trips and pick up where you left off.
+        {mode === "signin"
+          ? "Sign in to keep your trips in sync across devices."
+          : "Create an account to save trips to the cloud. Guests can still plan without one."}
       </p>
 
       {!configured ? (
@@ -152,13 +248,39 @@ export function LoginClient({
         </p>
       ) : null}
 
-      <form onSubmit={signIn} className="mt-5 space-y-3">
+      <div
+        role="tablist"
+        aria-label="Account mode"
+        className="mt-5 inline-flex w-full rounded-xl border border-border bg-white/55 p-1"
+      >
+        {(
+          [
+            { value: "signin", label: "Sign in" },
+            { value: "signup", label: "Create account" },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            role="tab"
+            aria-selected={mode === tab.value}
+            onClick={() => switchMode(tab.value)}
+            className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition ${
+              mode === tab.value ? "bg-primary text-primary-foreground shadow-sm" : "text-muted hover:text-ink"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={submit} className="mt-5 space-y-3">
         <div>
-          <label htmlFor="signin-email" className="field-label">
+          <label htmlFor="auth-email" className="field-label">
             Email
           </label>
           <input
-            id="signin-email"
+            id="auth-email"
             type="email"
             autoComplete="email"
             required
@@ -170,36 +292,32 @@ export function LoginClient({
         </div>
         <div>
           <div className="flex items-center justify-between gap-2">
-            <label htmlFor="signin-password" className="field-label">
+            <label htmlFor="auth-password" className="field-label">
               Password
             </label>
-            <Link
-              href="/forgot-password"
-              className="mb-1.5 text-[10px] font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
-            >
-              Forgot password?
-            </Link>
+            {mode === "signin" ? (
+              <Link
+                href="/forgot-password"
+                className="mb-1.5 text-[10px] font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                Forgot password?
+              </Link>
+            ) : null}
           </div>
-          <div className="relative">
-            <input
-              id="signin-password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              className="glass-input pr-10"
-              placeholder="Your password"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((show) => !show)}
-              aria-label={showPassword ? "Hide password" : "Show password"}
-              className="absolute right-2 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-white/70 hover:text-ink"
-            >
-              {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-            </button>
-          </div>
+          <input
+            id="auth-password"
+            type="password"
+            autoComplete={mode === "signin" ? "current-password" : "new-password"}
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            className="glass-input"
+            placeholder={mode === "signup" ? "At least 8 characters" : "Your password"}
+            aria-describedby="auth-password-hint"
+          />
+          <p id="auth-password-hint" className="field-hint">
+            Passwords must be at least 8 characters.
+          </p>
         </div>
 
         {error ? (
@@ -214,53 +332,44 @@ export function LoginClient({
         ) : null}
 
         <button type="submit" disabled={!configured || busy !== null} className="btn-primary w-full text-xs">
-          {busy === "password" ? (
+          {busy === mode ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           )}
-          Sign in
+          {mode === "signin" ? "Sign in" : "Create account"}
         </button>
       </form>
 
-      <div className="mt-3">
-        <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted">
-          <span className="h-px flex-1 bg-border" />
-          or
-          <span className="h-px flex-1 bg-border" />
-        </div>
-        <button
-          type="button"
-          onClick={sendMagicLink}
-          disabled={!configured || busy !== null}
-          className="btn-secondary mt-3 w-full text-xs"
-        >
-          {busy === "magic" ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Mail className="h-4 w-4" aria-hidden="true" />
-          )}
-          Email me a sign-in link instead
-        </button>
-      </div>
-
-      <div className="mt-5 space-y-2 border-t border-border pt-4 text-center text-[11px] text-muted">
-        <p>
-          New to WanderWise?{" "}
-          <Link
-            href={`/signup?next=${encodeURIComponent(nextPath)}`}
-            className="font-semibold text-ink underline-offset-2 hover:underline"
+      {mode === "signin" ? (
+        <div className="mt-3">
+          <div className="flex items-center gap-2 text-[10px] uppercase tracking-wide text-muted">
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <button
+            type="button"
+            onClick={sendMagicLink}
+            disabled={!configured || busy !== null}
+            className="btn-secondary mt-3 w-full text-xs"
           >
-            Create an account
-          </Link>
-        </p>
-        <p>
-          <Link href="/planner" className="inline-flex items-center gap-1 font-semibold text-ink underline-offset-2 hover:underline">
-            <ArrowLeft className="h-3 w-3" aria-hidden="true" />
-            Continue without an account
-          </Link>
-        </p>
-      </div>
+            {busy === "magic" ? (
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Mail className="h-4 w-4" aria-hidden="true" />
+            )}
+            Email me a magic link
+          </button>
+        </div>
+      ) : null}
+
+      <p className="mt-4 text-center text-[11px] text-muted">
+        <Link href="/" className="inline-flex items-center gap-1 font-semibold text-ink underline-offset-2 hover:underline">
+          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
+          Continue as guest
+        </Link>
+      </p>
     </div>
   );
 }

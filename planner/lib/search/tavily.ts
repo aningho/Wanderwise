@@ -6,14 +6,10 @@ import type { Source } from "@/lib/schemas/plan";
 import { safeHttpUrl } from "@/lib/format";
 
 const TAVILY_ENDPOINT = "https://api.tavily.com/search";
-const TAVILY_EXTRACT_ENDPOINT = "https://api.tavily.com/extract";
 const TAVILY_TTL_MS = 10 * 60_000;
-export const ENRICHMENT_TAVILY_TTL_MS = 30 * 60_000;
 const MAX_QUERIES = 3;
 const MAX_RESULTS = 5;
 const MAX_CONTENT_CHARS = 1600;
-const MAX_EXTRACT_URLS = 3;
-const MAX_EXTRACT_CHARS = 3000;
 
 export type TavilyResult = {
   title: string;
@@ -29,22 +25,6 @@ export type ResearchResult = {
   sources: Source[];
   searchedAt: string;
 };
-
-export type ExtractResult = {
-  url: string;
-  content: string;
-};
-
-const tavilyExtractResponseSchema = z.object({
-  results: z
-    .array(
-      z.object({
-        url: z.string(),
-        raw_content: z.string().default(""),
-      }),
-    )
-    .default([]),
-});
 
 const tavilyResponseSchema = z.object({
   results: z
@@ -83,11 +63,7 @@ function tavilyErrorForStatus(status: number): AiError {
   return new AiError("Tavily search is temporarily unavailable. Please try again.", 502);
 }
 
-async function searchOne(
-  query: string,
-  maxResults: number,
-  includeDomains: string[] = [],
-): Promise<TavilyResult[]> {
+async function searchOne(query: string, maxResults: number): Promise<TavilyResult[]> {
   const key = process.env.TAVILY_API_KEY;
   if (!key) {
     throw new AiError("No Tavily API key is configured on the server.", 500);
@@ -109,7 +85,6 @@ async function searchOne(
         topic: "general",
         include_answer: false,
         include_published_date: true,
-        ...(includeDomains.length ? { include_domains: includeDomains } : {}),
       }),
       signal: AbortSignal.timeout(25_000),
     });
@@ -159,11 +134,7 @@ async function searchOne(
  */
 export async function searchTavily(
   rawQueries: string[],
-  options: {
-    maxResults?: number;
-    includeDomains?: string[];
-    ttlMs?: number;
-  } = {},
+  options: { maxResults?: number } = {},
 ): Promise<ResearchResult> {
   const queries = Array.from(
     new Set(
@@ -183,18 +154,16 @@ export async function searchTavily(
   }
 
   const maxResults = options.maxResults ?? MAX_RESULTS;
-  const includeDomains = Array.from(new Set(options.includeDomains ?? []));
   const key = cacheKey({
     provider: "tavily",
     queries,
     maxResults,
-    includeDomains,
   });
   const cached = getCached<ResearchResult>(key);
   if (cached) return cached;
 
   const settled = await Promise.allSettled(
-    queries.map((query) => searchOne(query, maxResults, includeDomains)),
+    queries.map((query) => searchOne(query, maxResults)),
   );
   const results: TavilyResult[] = [];
   const failures: unknown[] = [];
@@ -233,80 +202,6 @@ export async function searchTavily(
     searchedAt: new Date().toISOString(),
   };
 
-  setCached(key, research, options.ttlMs ?? TAVILY_TTL_MS);
+  setCached(key, research, TAVILY_TTL_MS);
   return research;
-}
-
-/**
- * Tavily Extract is used only when search snippets are too short to show a
- * price. It never bypasses a login or captcha; it only reads public pages.
- */
-export async function extractTavily(
-  rawUrls: string[],
-  options: { query?: string; ttlMs?: number } = {},
-): Promise<ExtractResult[]> {
-  const urls = Array.from(
-    new Set(
-      rawUrls
-        .map((url) => safeHttpUrl(url))
-        .filter((url): url is string => Boolean(url)),
-    ),
-  ).slice(0, MAX_EXTRACT_URLS);
-
-  if (!urls.length) return [];
-
-  const key = cacheKey({ provider: "tavily-extract", urls, query: options.query ?? "" });
-  const cached = getCached<ExtractResult[]>(key);
-  if (cached) return cached;
-
-  const apiKey = process.env.TAVILY_API_KEY;
-  if (!apiKey) throw new AiError("No Tavily API key is configured on the server.", 500);
-
-  let response: Response;
-  try {
-    response = await fetch(TAVILY_EXTRACT_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        urls,
-        ...(options.query ? { query: options.query, chunks_per_source: 3 } : {}),
-        extract_depth: "basic",
-        include_images: false,
-        include_favicon: false,
-        format: "markdown",
-        timeout: 20,
-      }),
-      signal: AbortSignal.timeout(25_000),
-    });
-  } catch {
-    throw new AiError("Could not reach Tavily Extract. Check your connection.", 502);
-  }
-
-  if (!response.ok) throw tavilyErrorForStatus(response.status);
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new AiError("Tavily Extract returned an unreadable response.", 502);
-  }
-
-  const parsed = tavilyExtractResponseSchema.safeParse(payload);
-  if (!parsed.success) {
-    throw new AiError("Tavily Extract returned an unexpected response.", 502);
-  }
-
-  const results: ExtractResult[] = [];
-  for (const item of parsed.data.results) {
-    const url = safeHttpUrl(item.url);
-    if (!url) continue;
-    const content = item.raw_content.trim().slice(0, MAX_EXTRACT_CHARS);
-    if (content) results.push({ url, content });
-  }
-
-  setCached(key, results, options.ttlMs ?? ENRICHMENT_TAVILY_TTL_MS);
-  return results;
 }

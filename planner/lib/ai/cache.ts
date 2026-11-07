@@ -9,10 +9,10 @@ type Entry = {
 
 // Route bundles can be separate; use one cache per Node process.
 const globalStore = globalThis as typeof globalThis & {
-  __wanderwiseAiCache?: Map<string, Entry>;
+  __tripwiseAiCache?: Map<string, Entry>;
 };
-const cache = globalStore.__wanderwiseAiCache ?? new Map<string, Entry>();
-globalStore.__wanderwiseAiCache = cache;
+const cache = globalStore.__tripwiseAiCache ?? new Map<string, Entry>();
+globalStore.__tripwiseAiCache = cache;
 
 export function cacheKey(parts: unknown): string {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");

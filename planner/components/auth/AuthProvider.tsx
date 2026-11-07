@@ -10,7 +10,6 @@ import {
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 
 import { createClient } from "@/lib/supabase/client";
-import { migrateLegacyStorage } from "@/lib/storageMigration";
 
 type AuthContextValue = {
   user: User | null;
@@ -28,7 +27,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(Boolean(supabase));
 
   useEffect(() => {
-    migrateLegacyStorage();
     if (!supabase) return;
 
     let active = true;

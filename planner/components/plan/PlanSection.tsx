@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CheckCircle2, ExternalLink, Info, MinusCircle } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { safeHttpUrl, sourceHost } from "@/lib/format";
@@ -42,35 +42,22 @@ export function PlanSection({
   );
 }
 
-export function CostBadge({
-  kind,
-}: {
-  kind: "verified" | "estimate" | "found" | "na";
-}) {
-  const status = kind === "verified" || kind === "found" ? "found" : kind;
-  const Icon = status === "found" ? CheckCircle2 : status === "estimate" ? Info : MinusCircle;
-  const label = status === "found" ? "found" : status === "estimate" ? "est." : "NA";
-  const title =
-    status === "found"
-      ? "A live value supported by Tavily research"
-      : status === "estimate"
-        ? "A planning estimate, not a live quote"
-        : "Not found in live sources";
-
+export function CostBadge({ kind }: { kind: "verified" | "estimate" }) {
   return (
     <span
-      title={title}
+      title={
+        kind === "verified"
+          ? "Supported by Tavily research on this run"
+          : "A planning estimate, not a live quote"
+      }
       className={cn(
-        "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
-        status === "found"
-          ? "bg-emerald-100 text-emerald-800"
-          : status === "estimate"
-            ? "bg-amber-100 text-amber-800"
-            : "bg-white/70 text-muted",
+        "inline-flex shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
+        kind === "verified"
+          ? "bg-accent-soft text-ink  "
+          : "bg-white/70 text-muted ",
       )}
     >
-      <Icon className="h-2.5 w-2.5" aria-hidden="true" />
-      {label}
+      {kind === "verified" ? "verified" : "est."}
     </span>
   );
 }
@@ -92,7 +79,7 @@ export function InfoList({
           <span
             className={cn(
               "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-              tone === "warning" ? "bg-amber-500" : "bg-accent/70",
+              tone === "warning" ? "bg-accent" : "bg-accent/70",
             )}
           />
           {item}
