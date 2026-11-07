@@ -1,5 +1,0 @@
-{
-  "status": "unverified against live data",
-  "note": "HasData docs list parameters but no response example. Parser accepts best_flights, other_flights or flights arrays.",
-  "creditsPerCall": 15
-}
