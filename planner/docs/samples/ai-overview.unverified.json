@@ -1,0 +1,5 @@
+{
+  "status": "unverified against live data",
+  "note": "Call only with a pageToken from a SERP response. The token is valid for about one minute.",
+  "creditsPerCall": 10
+}
