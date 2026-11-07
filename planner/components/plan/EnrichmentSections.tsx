@@ -1,0 +1,883 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  BedDouble,
+  Bus,
+  Check,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  Plane,
+  RefreshCw,
+  Star,
+  TrainFront,
+  Utensils,
+} from "lucide-react";
+
+import { formatINR, recalculateBudget } from "@/lib/budget";
+import { formatDate } from "@/lib/dates";
+import { safeHttpUrl, sourceHost } from "@/lib/format";
+import type { TripPlan } from "@/lib/schemas/plan";
+import type { TripRequest } from "@/lib/schemas/tripRequest";
+import type {
+  EnrichmentRequest,
+  FoodPlace,
+  FoodResult,
+  HotelOption,
+  HotelsResult,
+  PriceStatus,
+  TransportOption,
+  TransportResult,
+} from "@/lib/schemas/enrichment";
+import { enrichmentRequestFor, runFood, runHotels, runTransport } from "@/lib/client/enrichment";
+import { errorMessage } from "@/lib/utils";
+import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
+import { PlanSection } from "@/components/plan/PlanSection";
+
+type EnrichState<T> = {
+  loading: boolean;
+  error: string;
+  data: T | null;
+  retry: () => void;
+};
+
+function useEnrichment<T>(kind: string, input: EnrichmentRequest): EnrichState<T> {
+  const body = JSON.stringify(input);
+  const [state, setState] = useState<{ loading: boolean; error: string; data: T | null }>({
+    loading: true,
+    error: "",
+    data: null,
+  });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    const parsed = JSON.parse(body) as EnrichmentRequest;
+    const load =
+      kind === "hotels" ? runHotels : kind === "transport" ? runTransport : runFood;
+
+    (load as (input: EnrichmentRequest, signal: AbortSignal) => Promise<T>)(
+      parsed,
+      controller.signal,
+    )
+      .then((data) => {
+        if (!active) return;
+        setState({ loading: false, error: "", data });
+      })
+      .catch((error) => {
+        if (!active || controller.signal.aborted) return;
+        setState({ loading: false, error: errorMessage(error), data: null });
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [kind, body, attempt]);
+
+  return {
+    ...state,
+    retry: () => {
+      setState((current) => ({ ...current, loading: true, error: "" }));
+      setAttempt((value) => value + 1);
+    },
+  };
+}
+
+function priceText(status: PriceStatus, amount: number | null): string {
+  if (status === "na" || amount === null) return "NA";
+  const value = formatINR(amount);
+  return status === "estimate" ? `~ ${value}` : value;
+}
+
+function statusChip(status: PriceStatus) {
+  if (status === "found") {
+    return "border-emerald-200 bg-emerald-50 text-emerald-700";
+  }
+  if (status === "estimate") {
+    return "border-violet-200 bg-violet-50 text-violet-700";
+  }
+  return "border-slate-200 bg-slate-50 text-slate-500";
+}
+
+function statusLabel(status: PriceStatus): string {
+  if (status === "found") return "found";
+  if (status === "estimate") return "approx.";
+  return "NA";
+}
+
+function SectionMessage({
+  title,
+  text,
+  onRetry,
+}: {
+  title: string;
+  text: string;
+  onRetry: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-white/45 p-4">
+      <p className="flex items-center gap-2 text-xs font-bold text-ink">
+        <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
+        {title}
+      </p>
+      <p className="mt-1 text-[11px] leading-relaxed text-muted">{text}</p>
+      <button type="button" onClick={onRetry} className="btn-secondary mt-3 text-[11px]">
+        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+        Retry
+      </button>
+    </div>
+  );
+}
+
+function SkeletonCards({ count = 3 }: { count?: number }) {
+  return (
+    <div className="grid gap-2.5 sm:grid-cols-3" aria-label="Loading live details">
+      {Array.from({ length: count }).map((_, index) => (
+        <div key={index} className="glass-soft h-48 animate-pulse p-4">
+          <div className="h-3 w-16 rounded bg-accent-soft" />
+          <div className="mt-3 h-5 w-40 rounded bg-accent-soft" />
+          <div className="mt-3 h-16 rounded-xl bg-accent-soft/70" />
+          <div className="mt-3 h-7 w-28 rounded-xl bg-accent-soft/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function setBudgetLine(
+  plan: TripPlan,
+  match: RegExp,
+  groupTotal: number,
+  perPerson: number,
+  status: PriceStatus,
+): TripPlan {
+  const index = plan.budget.lines.findIndex((line) => match.test(line.category));
+  if (index === -1) return plan;
+
+  const kind: "verified" | "estimate" = status === "found" ? "verified" : "estimate";
+  const lines = plan.budget.lines.map((line, lineIndex) =>
+    lineIndex === index
+      ? {
+          ...line,
+          perPerson: { amount: Math.round(perPerson), currency: "INR" as const, kind },
+          groupTotal: { amount: Math.round(groupTotal), currency: "INR" as const, kind },
+          priceStatus: status,
+        }
+      : line,
+  );
+
+  return {
+    ...plan,
+    budget: recalculateBudget({ ...plan.budget, lines }),
+  };
+}
+
+function nightsFor(plan: TripPlan): number {
+  return Math.max(1, plan.facts.days - 1);
+}
+
+function durationMinutes(value: string | null): number {
+  if (!value) return Number.POSITIVE_INFINITY;
+  const hours = /(\d+)\s*h/i.exec(value);
+  const minutes = /(\d+)\s*m/i.exec(value);
+  return (hours ? Number(hours[1]) * 60 : 0) + (minutes ? Number(minutes[1]) : 0) || Number.POSITIVE_INFINITY;
+}
+
+export function HotelsSection({
+  plan,
+  request,
+  onPlanChange,
+}: {
+  plan: TripPlan;
+  request: TripRequest;
+  onPlanChange: (plan: TripPlan) => void;
+}) {
+  const input = enrichmentRequestFor(plan, request);
+  const { loading, error, data, retry } = useEnrichment<HotelsResult>("hotels", input);
+  const [tier, setTier] = useState<"Budget" | "Best value" | "Comfort">("Best value");
+
+  const options = data?.options ?? [];
+  const chosen = options.find((option) => option.tier === tier) ?? options[0] ?? null;
+
+  function choose(option: HotelOption) {
+    setTier(option.tier);
+    const people = Math.max(1, plan.facts.travellers);
+    const stayNights = nightsFor(plan);
+    const total =
+      option.totalForStay ??
+      (option.pricePerNight !== null ? option.pricePerNight * stayNights : null);
+
+    let next: TripPlan = {
+      ...plan,
+      accommodation: [
+        {
+          name: option.name,
+          area: option.area ?? plan.destination.region,
+          style: option.tier,
+          pricePerNight: {
+            amount: option.pricePerNight ?? 0,
+            currency: "INR",
+            kind:
+              option.priceStatus === "found"
+                ? ("verified" as const)
+                : ("estimate" as const),
+          },
+          why:
+            option.reviewHighlights.join(" · ") ||
+            "Chosen from live search results. Confirm the details before booking.",
+        },
+        ...plan.accommodation.filter((stay) => stay.name !== option.name),
+      ].slice(0, 3),
+      days: plan.days.map((day) => ({
+        ...day,
+        items: day.items.map((item) =>
+          item.type === "stay"
+            ? { ...item, place: option.name, tip: `Check in at ${option.name}.` }
+            : item,
+        ),
+      })),
+    };
+
+    if (total !== null) {
+      next = setBudgetLine(
+        next,
+        /accommodation|stay|hotel/i,
+        total,
+        total / people,
+        option.priceStatus,
+      );
+    }
+
+    onPlanChange(next);
+  }
+
+  return (
+    <PlanSection
+      id="stay"
+      title="Where to stay"
+      subtitle="Live hotel options when Tavily finds them. Prices are never invented."
+      icon={BedDouble}
+      action={
+        data?.checkedAt ? (
+          <span className="text-[10px] text-muted">checked {formatDate(data.checkedAt)}</span>
+        ) : null
+      }
+    >
+      {loading ? (
+        <div>
+          <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Finding hotels…
+          </p>
+          <SkeletonCards />
+        </div>
+      ) : error ? (
+        <SectionMessage title="Live hotel details unavailable" text={error} onRetry={retry} />
+      ) : options.length ? (
+        <>
+          {data?.note ? <p className="mb-3 text-[10px] text-muted">{data.note}</p> : null}
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {options.map((option) => {
+              const selected = chosen?.tier === option.tier;
+              return (
+                <article
+                  key={`${option.tier}-${option.name}`}
+                  className={`flex flex-col rounded-2xl border p-3 transition ${
+                    selected ? "border-primary/40 bg-accent-soft/50" : "border-border bg-white/45"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-primary-foreground">
+                      {option.tier}
+                    </span>
+                    <span className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${statusChip(option.priceStatus)}`}>
+                      {statusLabel(option.priceStatus)}
+                    </span>
+                  </div>
+                  <h3 className="mt-2 text-sm font-bold leading-snug text-ink">{option.name}</h3>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
+                    {option.stars ? (
+                      <span className="inline-flex items-center gap-0.5">
+                        {Array.from({ length: Math.min(5, option.stars) }).map((_, index) => (
+                          <Star key={index} className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                        ))}
+                      </span>
+                    ) : null}
+                    {option.guestRating !== null ? (
+                      <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 font-semibold text-emerald-700">
+                        {option.guestRating.toFixed(1)}
+                        {option.reviewCount !== null ? ` · ${option.reviewCount} reviews` : ""}
+                      </span>
+                    ) : null}
+                  </div>
+                  {option.area ? (
+                    <p className="mt-1 flex items-center gap-1 text-[10px] text-muted">
+                      <MapPin className="h-3 w-3" aria-hidden="true" />
+                      {option.area}
+                    </p>
+                  ) : null}
+
+                  <p className="mt-2 text-sm font-extrabold text-ink">
+                    {priceText(option.priceStatus, option.pricePerNight)}
+                    <span className="ml-1 text-[10px] font-normal text-muted">/ night</span>
+                  </p>
+                  <p className="text-[10px] text-muted">
+                    {option.totalForStay !== null && option.priceStatus !== "na"
+                      ? `${formatINR(option.totalForStay)} for ${nightsFor(plan)} nights`
+                      : "Total: NA"}
+                  </p>
+
+                  {option.amenities.length ? (
+                    <p className="mt-2 text-[10px] text-muted">{option.amenities.slice(0, 3).join(" · ")}</p>
+                  ) : null}
+                  {option.reviewHighlights.length ? (
+                    <ul className="mt-2 space-y-1 text-[10px] leading-relaxed text-muted">
+                      {option.reviewHighlights.slice(0, 3).map((highlight) => (
+                        <li key={highlight}>• {highlight}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+                    <a
+                      href={option.bookingUrl ?? MAKE_MY_TRIP_URLS.hotels}
+                      target="_blank"
+                      rel="noopener noreferrer sponsored"
+                      className="btn-secondary px-2.5 py-1.5 text-[10px]"
+                    >
+                      {option.bookingUrl?.includes("makemytrip") ? "Book on MakeMyTrip" : "View deal"}
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => choose(option)}
+                      aria-pressed={selected}
+                      className="chip text-[10px]"
+                    >
+                      {selected ? <Check className="h-3 w-3" aria-hidden="true" /> : null}
+                      Choose this hotel
+                    </button>
+                  </div>
+                  <p className="mt-2 text-[9px] text-muted">
+                    Source · {option.sourceName ?? "NA"}
+                    {option.checkedAt ? ` · checked ${formatDate(option.checkedAt)}` : ""}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+          <p className="mt-3 text-[10px] leading-relaxed text-muted">
+            Prices seen on {formatDate(data?.checkedAt ?? new Date().toISOString())}. Please confirm
+            on the booking site before paying. WanderWise doesn&apos;t sell tickets.
+          </p>
+        </>
+      ) : (
+        <div className="rounded-2xl border border-border bg-white/45 p-4">
+          <p className="text-xs font-semibold text-ink">
+            We couldn&apos;t find live hotel prices for this trip.
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted">
+            {data?.note ?? "Keep the approximate estimates below and check MakeMyTrip yourself."}
+          </p>
+          <a
+            href={MAKE_MY_TRIP_URLS.hotels}
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            className="btn-secondary mt-3 text-[11px]"
+          >
+            Search on MakeMyTrip
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {plan.accommodation.map((stay) => (
+              <div key={stay.name} className="rounded-xl bg-white/60 p-2.5">
+                <p className="text-[11px] font-bold text-ink">{stay.name}</p>
+                <p className="text-[10px] text-muted">{stay.area}</p>
+                <p className="mt-1 text-[10px] font-semibold text-ink">
+                  ~ {formatINR(stay.pricePerNight.amount)} / night
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </PlanSection>
+  );
+}
+
+function modeIcon(mode: "Train" | "Bus" | "Flight") {
+  if (mode === "Train") return TrainFront;
+  if (mode === "Bus") return Bus;
+  return Plane;
+}
+
+export function TransportDetailsSection({
+  plan,
+  request,
+  onPlanChange,
+}: {
+  plan: TripPlan;
+  request: TripRequest;
+  onPlanChange: (plan: TripPlan) => void;
+}) {
+  const input = enrichmentRequestFor(plan, request);
+  const { loading, error, data, retry } = useEnrichment<TransportResult>("transport", input);
+  const [outboundKey, setOutboundKey] = useState<string | null>(null);
+  const [returnKey, setReturnKey] = useState<string | null>(null);
+
+  const options = data?.options ?? [];
+  const outbound = options.filter((option) => option.direction === "outbound");
+  const returns = options.filter((option) => option.direction === "return");
+  const cheapestFare = Math.min(
+    ...options.map((option) => option.fare ?? Number.POSITIVE_INFINITY),
+  );
+  const fastest = Math.min(...outbound.map((option) => durationMinutes(option.duration)));
+
+  function keyFor(option: TransportOption, index: number): string {
+    return `${option.direction}-${index}-${option.name}`;
+  }
+
+  function choose(option: TransportOption, index: number) {
+    if (option.direction === "outbound") setOutboundKey(keyFor(option, index));
+    else setReturnKey(keyFor(option, index));
+
+    const people = Math.max(1, plan.facts.travellers);
+    const cost = option.fare ?? 0;
+    const leg = {
+      mode: option.mode,
+      duration: option.duration ?? "See provider",
+      cost: {
+        amount: cost,
+        currency: "INR",
+        kind: option.fare !== null ? ("verified" as const) : ("estimate" as const),
+      },
+      notes: `${option.name}${option.number ? ` (${option.number})` : ""} · ${
+        option.sourceName ?? "source"
+      } · checked ${option.checkedAt ? formatDate(option.checkedAt) : "recently"}`,
+    };
+
+    let next: TripPlan = {
+      ...plan,
+      transport: {
+        ...plan.transport,
+        ...(option.direction === "outbound"
+          ? { toDestination: leg }
+          : { fromDestination: leg }),
+      },
+    };
+
+    const selected = [outboundKey, returnKey].filter(Boolean).length;
+    const totalFare =
+      cost * people * (selected === 0 ? 1 : option.direction === "outbound" && !returnKey && request.travelType === "Round Trip" ? 2 : 1);
+    next = setBudgetLine(
+      next,
+      /transport|travel/i,
+      totalFare,
+      totalFare / people,
+      option.fare !== null ? "found" : "estimate",
+    );
+    onPlanChange(next);
+  }
+
+  return (
+    <PlanSection
+      id="transport"
+      title="Transport details"
+      subtitle="Real train, bus and flight options when live search finds them. Local transport stays below."
+      icon={Bus}
+      action={
+        data?.checkedAt ? (
+          <span className="text-[10px] text-muted">checked {formatDate(data.checkedAt)}</span>
+        ) : null
+      }
+    >
+      {loading ? (
+        <div>
+          <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Finding transport options…
+          </p>
+          <SkeletonCards count={2} />
+        </div>
+      ) : error ? (
+        <SectionMessage title="Live transport details unavailable" text={error} onRetry={retry} />
+      ) : options.length ? (
+        <>
+          {data?.note ? <p className="mb-2 text-[10px] text-muted">{data.note}</p> : null}
+          {[
+            { label: "Getting there", list: outbound, selected: outboundKey, direction: "outbound" as const },
+            ...(returns.length
+              ? [{ label: "Getting back", list: returns, selected: returnKey, direction: "return" as const }]
+              : []),
+          ].map((group) => (
+            <div key={group.label} className="mb-4 last:mb-0">
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-muted">
+                {group.label}
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px] text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-border text-[9px] uppercase tracking-wide text-muted">
+                      <th className="py-1.5 font-semibold">Mode</th>
+                      <th className="py-1.5 font-semibold">Name</th>
+                      <th className="py-1.5 font-semibold">Depart</th>
+                      <th className="py-1.5 font-semibold">Arrive</th>
+                      <th className="py-1.5 font-semibold">Duration</th>
+                      <th className="py-1.5 text-right font-semibold">Price</th>
+                      <th className="py-1.5 text-right font-semibold">Choose</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.list.map((option, index) => {
+                      const Icon = modeIcon(option.mode);
+                      const key = keyFor(option, index);
+                      const selected = group.selected === key;
+                      const tags = [];
+                      if (option.fare !== null && option.fare === cheapestFare) tags.push("Cheapest");
+                      if (
+                        group.direction === "outbound" &&
+                        durationMinutes(option.duration) === fastest
+                      ) {
+                        tags.push("Fastest");
+                      }
+                      return (
+                        <tr key={key} className="border-b border-border last:border-0">
+                          <td className="py-2 pr-2">
+                            <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                              <Icon className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                              {option.mode}
+                            </span>
+                          </td>
+                          <td className="py-2 pr-2">
+                            <span className="font-semibold text-ink">{option.name}</span>
+                            {option.number ? <span className="block text-[9px] text-muted">{option.number}</span> : null}
+                            {tags.length ? (
+                              <span className="mt-0.5 flex flex-wrap gap-1">
+                                {tags.map((tag) => (
+                                  <span key={tag} className="rounded-full bg-accent-soft px-1.5 py-0.5 text-[8px] font-bold text-primary">
+                                    {tag}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-2 pr-2 text-muted">{option.departure ?? "NA"}</td>
+                          <td className="py-2 pr-2 text-muted">{option.arrival ?? "NA"}</td>
+                          <td className="py-2 pr-2 text-muted">{option.duration ?? "NA"}</td>
+                          <td className="py-2 pr-2 text-right font-semibold text-ink">
+                            {option.fare !== null ? formatINR(option.fare) : "NA"}
+                            {option.fares.length ? (
+                              <span className="block text-[9px] font-normal text-muted">
+                                {option.fares
+                                  .slice(0, 3)
+                                  .map((fare) => `${fare.travelClass}: ${fare.price ? formatINR(fare.price) : "NA"}`)
+                                  .join(" · ")}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-2 text-right">
+                            <div className="flex justify-end gap-1.5">
+                              <a
+                                href={option.bookingUrl ?? MAKE_MY_TRIP_URLS.trains}
+                                target="_blank"
+                                rel="noopener noreferrer sponsored"
+                                className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[9px] font-semibold text-ink hover:bg-white"
+                              >
+                                Book
+                                <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => choose(option, index)}
+                                aria-pressed={selected}
+                                className="rounded-lg border border-border px-2 py-1 text-[9px] font-semibold text-primary hover:bg-accent-soft"
+                              >
+                                {selected ? "Chosen" : "Choose"}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+          <p className="mt-2 text-[10px] leading-relaxed text-muted">
+            Prices seen on {formatDate(data?.checkedAt ?? new Date().toISOString())}. Confirm fares
+            and availability on the booking site. WanderWise doesn&apos;t sell tickets.
+          </p>
+        </>
+      ) : (
+        <div className="rounded-2xl border border-border bg-white/45 p-4">
+          <p className="text-xs font-semibold text-ink">
+            We couldn&apos;t find live transport options for this trip.
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
+            {data?.note ?? "Search on MakeMyTrip to compare trains, buses and flights."}
+          </p>
+          <a
+            href={MAKE_MY_TRIP_URLS.trains}
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            className="btn-secondary mt-3 text-[11px]"
+          >
+            Search on MakeMyTrip
+            <ExternalLink className="h-3 w-3" aria-hidden="true" />
+          </a>
+        </div>
+      )}
+
+      <div className="mt-4">
+        <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Local transport per day</p>
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+          {plan.transport.local.map((day) => (
+            <div key={day.day} className="rounded-xl border border-border p-2.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-ink">Day {day.day} · {day.mode}</span>
+                <span className="inline-flex items-center gap-1 text-muted">
+                  {formatINR(day.cost.amount)}
+                  <span className={`rounded-full border px-1.5 py-0.5 text-[8px] font-semibold ${statusChip(day.cost.kind === "verified" ? "found" : "estimate")}`}>
+                    {day.cost.kind === "verified" ? "found" : "estimate"}
+                  </span>
+                </span>
+              </div>
+              <p className="mt-0.5 text-muted">{day.notes}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </PlanSection>
+  );
+}
+
+function PlaceCell({
+  label,
+  place,
+}: {
+  label: string;
+  place: FoodPlace | null;
+}) {
+  if (!place) {
+    return (
+      <div className="rounded-xl bg-white/55 p-2.5">
+        <p className="text-[9px] font-bold uppercase tracking-wide text-muted">{label}</p>
+        <p className="mt-0.5 text-[11px] text-muted">NA — we couldn&apos;t confirm a place.</p>
+      </div>
+    );
+  }
+
+  const maps = place.mapsLink ? safeHttpUrl(place.mapsLink) : null;
+
+  return (
+    <div className="rounded-xl bg-white/55 p-2.5">
+      <div className="flex items-start justify-between gap-1.5">
+        <p className="text-[9px] font-bold uppercase tracking-wide text-muted">{label}</p>
+        <span
+          className={`rounded-full px-1.5 py-0.5 text-[8px] font-semibold ${
+            place.vegFriendly === "yes"
+              ? "bg-emerald-50 text-emerald-700"
+              : place.vegFriendly === "no"
+                ? "bg-red-50 text-red-700"
+                : "bg-slate-50 text-slate-500"
+          }`}
+        >
+          {place.vegFriendly === "yes" ? "veg" : place.vegFriendly === "no" ? "non-veg" : "veg?"}
+        </span>
+      </div>
+      <p className="mt-0.5 text-[11px] font-semibold leading-snug text-ink">{place.name}</p>
+      <p className="text-[10px] text-muted">
+        {[place.type, place.area, place.cuisine].filter(Boolean).join(" · ")}
+      </p>
+      {place.famousFor.length ? (
+        <p className="mt-0.5 text-[10px] text-muted">Try: {place.famousFor.join(", ")}</p>
+      ) : null}
+      <p className="mt-1 text-[10px] font-semibold text-ink">
+        {priceText(place.priceStatus, place.typicalPrice)}
+        {place.typicalPrice !== null && place.priceUnit ? ` ${place.priceUnit}` : ""}
+        <span className={`ml-1 rounded-full border px-1 py-0.5 text-[8px] font-semibold ${statusChip(place.priceStatus)}`}>
+          {statusLabel(place.priceStatus)}
+        </span>
+      </p>
+      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+        {maps ? (
+          <a
+            href={maps}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 text-[9px] font-semibold text-primary hover:underline"
+          >
+            Open in Maps
+            <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
+          </a>
+        ) : null}
+        {place.sourceUrl ? (
+          <a
+            href={place.sourceUrl}
+            target="_blank"
+            rel="noopener noreferrer sponsored"
+            className="text-[9px] text-muted hover:text-primary"
+          >
+            {place.sourceName ?? sourceHost(place.sourceUrl)}
+          </a>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function FoodDetailsSection({
+  plan,
+  request,
+  onPlanChange,
+}: {
+  plan: TripPlan;
+  request: TripRequest;
+  onPlanChange: (plan: TripPlan) => void;
+}) {
+  const input = enrichmentRequestFor(plan, request);
+  const { loading, error, data, retry } = useEnrichment<FoodResult>("food", input);
+  const appliedRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!data || !data.days.length) return;
+    const key = `${plan.id}-${data.checkedAt}-${data.days.length}`;
+    if (appliedRef.current === key) return;
+    appliedRef.current = key;
+
+    let next: TripPlan = {
+      ...plan,
+      food: {
+        ...plan.food,
+        perDay: plan.food.perDay.map((day) => {
+          const live = data.days.find((item) => item.day === day.day);
+          if (!live) return day;
+          return {
+            ...day,
+            breakfast: live.breakfast?.name ?? day.breakfast,
+            lunch: live.lunch?.name ?? day.lunch,
+            dinner: live.dinner?.name ?? day.dinner,
+            snacks: live.snacks?.name ?? day.snacks,
+          };
+        }),
+      },
+      days: plan.days.map((day) => {
+        const live = data.days.find((item) => item.day === day.day);
+        if (!live) return day;
+        const names = [live.breakfast, live.lunch, live.dinner, live.snacks]
+          .filter((place): place is FoodPlace => Boolean(place))
+          .map((place) => place.name);
+        let cursor = 0;
+        return {
+          ...day,
+          items: day.items.map((item) => {
+            if (item.type !== "food" || cursor >= names.length) return item;
+            const name = names[cursor];
+            cursor += 1;
+            return { ...item, place: name };
+          }),
+        };
+      }),
+    };
+
+    const prices = data.days
+      .flatMap((day) => [day.breakfast, day.lunch, day.dinner, day.snacks])
+      .filter((place): place is FoodPlace => Boolean(place && place.typicalPrice !== null))
+      .map((place) => place.typicalPrice as number);
+
+    if (prices.length >= 2) {
+      const average = prices.reduce((sum, price) => sum + price, 0) / prices.length;
+      const perPerson = Math.round(average * 3 * plan.facts.days);
+      const group = perPerson * Math.max(1, plan.facts.travellers);
+      next = setBudgetLine(next, /food|meal/i, group, perPerson, "found");
+    }
+
+    onPlanChange(next);
+  }, [data, plan, onPlanChange]);
+
+  const mustTry = data?.mustTry ?? [];
+
+  return (
+    <PlanSection
+      id="food"
+      title="Food plan"
+      subtitle="Real places from live search when available, with honest NA labels."
+      icon={Utensils}
+      action={
+        data?.checkedAt ? (
+          <span className="text-[10px] text-muted">checked {formatDate(data.checkedAt)}</span>
+        ) : null
+      }
+    >
+      {request.health?.allergies ? (
+        <p className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] leading-relaxed text-amber-900">
+          Allergy note: please ask the restaurant about cross-contamination. We never claim a place
+          is allergy-safe.
+        </p>
+      ) : null}
+
+      {loading ? (
+        <div>
+          <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            Finding food places…
+          </p>
+          <SkeletonCards count={2} />
+        </div>
+      ) : error ? (
+        <SectionMessage title="Live food details unavailable" text={error} onRetry={retry} />
+      ) : data && (data.days.length || mustTry.length) ? (
+        <>
+          {mustTry.length ? (
+            <div className="mb-4 rounded-2xl border border-primary/20 bg-accent-soft/50 p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wide text-primary">Local must-try</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {mustTry.map((dish) => (
+                  <span key={dish} className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] font-medium text-ink">
+                    {dish}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            {data.days.map((day) => (
+              <div key={day.day} className="rounded-2xl border border-border bg-white/40 p-3">
+                <p className="text-xs font-bold text-ink">Day {day.day}</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <PlaceCell label="Breakfast" place={day.breakfast} />
+                  <PlaceCell label="Lunch" place={day.lunch} />
+                  <PlaceCell label="Dinner" place={day.dinner} />
+                  <PlaceCell label="Snacks" place={day.snacks} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <p className="mt-3 text-[10px] leading-relaxed text-muted">
+            Prices seen on {formatDate(data.checkedAt)}. Confirm with the restaurant before paying.
+          </p>
+        </>
+      ) : (
+        <div className="rounded-2xl border border-border bg-white/45 p-4">
+          <p className="text-xs font-semibold text-ink">
+            We couldn&apos;t find live food places for this trip.
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
+            {data?.note ?? "Keep the meal ideas above — prices are still estimates."}
+          </p>
+          <button type="button" onClick={retry} className="btn-secondary mt-3 text-[11px]">
+            <RefreshCw className="h-3 w-3" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      )}
+    </PlanSection>
+  );
+}

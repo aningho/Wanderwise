@@ -1,8 +1,12 @@
 import type { DiscoverResult } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
+import { migrateLegacyStorage } from "@/lib/storageMigration";
 
-const DISCOVERY_KEY = "tripwise:discovery";
-const SURPRISE_EXCLUDES_KEY = "tripwise:surprise-excluded";
+// Browser bundles run this before any component effect reads storage.
+migrateLegacyStorage();
+
+const DISCOVERY_KEY = "wanderwise:discovery";
+const SURPRISE_EXCLUDES_KEY = "wanderwise:surprise-excluded";
 
 function storageAvailable(): boolean {
   return typeof window !== "undefined" && Boolean(window.localStorage);
@@ -68,11 +72,11 @@ export function clearSurpriseExcludes(): void {
 
 export function readStoredAdvanced(): boolean | null {
   if (!storageAvailable()) return null;
-  const value = window.localStorage.getItem("tripwise:advanced");
+  const value = window.localStorage.getItem("wanderwise:advanced");
   return value === null ? null : value === "true";
 }
 
 export function writeStoredAdvanced(value: boolean): void {
   if (!storageAvailable()) return;
-  window.localStorage.setItem("tripwise:advanced", String(value));
+  window.localStorage.setItem("wanderwise:advanced", String(value));
 }

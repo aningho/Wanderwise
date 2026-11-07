@@ -13,7 +13,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { PlanView } from "@/components/plan/PlanView";
 import { Modal } from "@/components/ui/Modal";
 
-const PENDING_KEY = "tripwise:pending-save";
+const PENDING_KEY = "wanderwise:pending-save";
 
 type PendingSave = {
   plan: TripPlan;
@@ -44,7 +44,7 @@ export function PlanPageClient({ id }: { id: string }) {
       .then((found) => {
         if (!active) return;
         setTrip(found);
-        setSaveStatus(found ? "saved" : "idle");
+        setSaveStatus(found?.source === "cloud" ? "saved" : "idle");
         setLoading(false);
       })
       .catch((error) => {
@@ -87,7 +87,7 @@ export function PlanPageClient({ id }: { id: string }) {
         setTrip(saved);
         setSaveStatus("saved");
         setSaveError("");
-        setToast("Saved to your account.");
+        setToast("Trip saved to My Trips.");
         try {
           window.sessionStorage.removeItem(PENDING_KEY);
         } catch {
@@ -113,7 +113,7 @@ export function PlanPageClient({ id }: { id: string }) {
 
   function scheduleSave(nextTrip: SavedTrip) {
     setTrip(nextTrip);
-    setSaveStatus("saving");
+    setSaveStatus(nextTrip.source === "cloud" ? "saving" : "idle");
     setSaveError("");
 
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -126,7 +126,7 @@ export function PlanPageClient({ id }: { id: string }) {
           mock: nextTrip.mock,
         });
         setTrip(saved);
-        setSaveStatus("saved");
+        setSaveStatus(saved.source === "cloud" ? "saved" : "idle");
       } catch (error) {
         setSaveStatus("error");
         setSaveError(errorMessage(error));
@@ -150,9 +150,7 @@ export function PlanPageClient({ id }: { id: string }) {
       });
       setTrip(saved);
       setSaveStatus("saved");
-      showToast(
-        message ?? (saved.source === "cloud" ? "Saved to your account." : "Saved on this device."),
-      );
+      showToast(message ?? (saved.source === "cloud" ? "Trip saved to My Trips." : "Saved for this session."));
     } catch (error) {
       setSaveStatus("error");
       setSaveError(errorMessage(error));
@@ -172,7 +170,7 @@ export function PlanPageClient({ id }: { id: string }) {
 
   function saveNow() {
     if (!trip || authLoading) return;
-    if (configured && !user) {
+    if (!user) {
       setSaveDialogOpen(true);
       return;
     }
@@ -192,12 +190,11 @@ export function PlanPageClient({ id }: { id: string }) {
         } satisfies PendingSave),
       );
     } catch {
-      // The trip is already on this device; login can still continue.
+      // The plan is already in sessionStorage; login can still continue.
     }
     setSaveDialogOpen(false);
-    router.push(
-      `/login?mode=${mode}&next=${encodeURIComponent(`/plan/${trip.id}`)}`,
-    );
+    const path = mode === "signup" ? "/signup" : "/login";
+    router.push(`${path}?next=${encodeURIComponent(`/plan/${trip.id}`)}`);
   }
 
   if (loading) {
@@ -233,7 +230,7 @@ export function PlanPageClient({ id }: { id: string }) {
             only in the browser where they were created.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link href="/#planner" className="btn-primary">
+            <Link href="/planner" className="btn-primary">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Plan a new trip
             </Link>
@@ -256,44 +253,54 @@ export function PlanPageClient({ id }: { id: string }) {
         onSave={saveNow}
         saveStatus={saveStatus}
         saveError={saveError}
-        savedLabel={trip.source === "cloud" ? "your account" : "this device"}
+        savedLabel={trip.source === "cloud" ? "your account" : "this session"}
+        isGuest={!user}
       />
 
       <Modal
         open={saveDialogOpen}
         onClose={() => setSaveDialogOpen(false)}
-        title="Save this trip to your account?"
-        description="Sign in to sync it across devices, or keep it on this device only."
+        title="Sign in to save this trip"
       >
-        <div className="space-y-3">
+        <p className="text-sm leading-relaxed text-ink">
+          Your plan is ready, but saving needs a free WanderWise account so we can keep it safe
+          for you. Sign in or create an account and we&apos;ll bring you right back to this plan.
+        </p>
+
+        {!configured ? (
+          <p className="status-warning mt-3 rounded-xl px-3 py-2 text-xs leading-relaxed">
+            Sign-in is not configured on this deployment. You can keep viewing this plan, but it
+            will disappear when you close the tab.
+          </p>
+        ) : null}
+
+        <div className="mt-4 space-y-2">
+          {configured ? (
+            <>
+              <button
+                type="button"
+                onClick={() => goToLogin("signin")}
+                className="btn-primary w-full text-xs"
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => goToLogin("signup")}
+                className="btn-secondary w-full text-xs"
+              >
+                Create account
+              </button>
+            </>
+          ) : null}
           <button
             type="button"
-            onClick={() => goToLogin("signin")}
-            className="btn-primary w-full text-xs"
-          >
-            Sign in
-          </button>
-          <button
-            type="button"
-            onClick={() => goToLogin("signup")}
-            className="btn-secondary w-full text-xs"
-          >
-            Create account
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSaveDialogOpen(false);
-              void persistNow("Saved on this device.");
-            }}
+            onClick={() => setSaveDialogOpen(false)}
             className="w-full rounded-xl px-3 py-2 text-xs font-semibold text-muted transition hover:bg-accent-soft hover:text-ink"
           >
-            Keep on this device only
+            Not now
           </button>
         </div>
-        <p className="mt-4 text-[11px] leading-relaxed text-muted">
-          After you sign in, we&apos;ll return to this plan and finish saving it to your account.
-        </p>
       </Modal>
 
       {toast ? (

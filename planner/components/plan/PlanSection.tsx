@@ -42,22 +42,33 @@ export function PlanSection({
   );
 }
 
-export function CostBadge({ kind }: { kind: "verified" | "estimate" }) {
+export function CostBadge({
+  kind,
+  status,
+}: {
+  kind: "verified" | "estimate";
+  status?: "found" | "estimate" | "na";
+}) {
+  const effective = status ?? (kind === "verified" ? "found" : "estimate");
   return (
     <span
       title={
-        kind === "verified"
+        effective === "found"
           ? "Supported by Tavily research on this run"
-          : "A planning estimate, not a live quote"
+          : effective === "estimate"
+            ? "A planning estimate, not a live quote"
+            : "No live price was found for this item"
       }
       className={cn(
-        "inline-flex shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
-        kind === "verified"
-          ? "bg-accent-soft text-ink  "
-          : "bg-white/70 text-muted ",
+        "inline-flex shrink-0 rounded-full border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
+        effective === "found"
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : effective === "estimate"
+            ? "border-violet-200 bg-violet-50 text-violet-700"
+            : "border-slate-200 bg-slate-50 text-slate-500",
       )}
     >
-      {kind === "verified" ? "verified" : "est."}
+      {effective === "found" ? "found" : effective === "estimate" ? "estimate" : "NA"}
     </span>
   );
 }

@@ -8,7 +8,7 @@ import { useAuth } from "@/components/auth/AuthProvider";
 import { Modal } from "@/components/ui/Modal";
 
 function promptKey(userId: string) {
-  return `tripwise:import-prompt:${userId}`;
+  return `wanderwise:import-prompt:${userId}`;
 }
 
 export function LocalTripsImporter() {
@@ -58,7 +58,7 @@ export function LocalTripsImporter() {
       const result = await importGuestTrips();
       rememberPrompt();
       setOpen(false);
-      window.dispatchEvent(new Event("tripwise:trips-changed"));
+      window.dispatchEvent(new Event("wanderwise:trips-changed"));
       if (result.failed > 0) {
         setNotice(
           `Imported ${result.imported} trip${result.imported === 1 ? "" : "s"}. ${result.failed} could not be imported and remain on this device.`,

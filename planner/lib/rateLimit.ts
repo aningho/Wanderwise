@@ -14,11 +14,11 @@ export type RateLimitResult = {
 
 // Keep one bucket map across route bundles in the same Node process.
 const globalStore = globalThis as typeof globalThis & {
-  __tripwiseRateLimitBuckets?: Map<string, Bucket>;
+  __wanderwiseRateLimitBuckets?: Map<string, Bucket>;
 };
 const buckets =
-  globalStore.__tripwiseRateLimitBuckets ?? new Map<string, Bucket>();
-globalStore.__tripwiseRateLimitBuckets = buckets;
+  globalStore.__wanderwiseRateLimitBuckets ?? new Map<string, Bucket>();
+globalStore.__wanderwiseRateLimitBuckets = buckets;
 
 export function rateLimit(
   key: string,

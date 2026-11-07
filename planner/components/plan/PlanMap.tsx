@@ -9,7 +9,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 function pinIcon(day: number | null, name: string) {
   const container = document.createElement("div");
   container.style.cssText =
-    "display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#0A0A0A;color:#fff;font:700 11px ui-sans-serif,system-ui;border:2px solid white;box-shadow:0 3px 10px rgba(0,0,0,.35)";
+    "display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#6D4AFF;color:#fff;font:700 11px ui-sans-serif,system-ui;border:2px solid white;box-shadow:0 3px 10px rgba(79,70,229,.4)";
 
   const visual = document.createElement("span");
   visual.textContent = String(day ?? "•");
@@ -87,7 +87,7 @@ export default function PlanMap({ plan }: { plan: TripPlan }) {
 
     if (route.length > 1) {
       L.polyline(route, {
-        color: "#0A0A0A",
+        color: "#4F46E5",
         weight: 2,
         dashArray: "6 8",
         opacity: 0.75,

@@ -123,7 +123,7 @@ export function DiscoverPageClient() {
             run a trip search with no destination. We&apos;ll show three honest options here.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-2">
-            <Link href="/#planner" className="btn-primary">
+            <Link href="/planner" className="btn-primary">
               <Sparkles className="h-4 w-4" aria-hidden="true" />
               Open the planner
             </Link>
@@ -148,7 +148,7 @@ export function DiscoverPageClient() {
       />
 
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <Link href="/#planner" className="btn-secondary text-xs">
+        <Link href="/planner" className="btn-secondary text-xs">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Edit preferences
         </Link>

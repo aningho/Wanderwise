@@ -7,12 +7,14 @@ import {
   ArrowRight,
   Bookmark,
   CalendarDays,
+  Check,
   CheckCircle2,
   Cloud,
   Copy,
   HardDrive,
   Info,
   Loader2,
+  LockKeyhole,
   Pencil,
   Plus,
   Save,
@@ -26,6 +28,7 @@ import { formatDate, formatDateRange } from "@/lib/dates";
 import {
   deleteTrip,
   duplicateTrip,
+  guestTripCount,
   listTrips,
   renameTrip,
   type SavedTrip,
@@ -41,9 +44,10 @@ function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
 }
 
 export function TripsPageClient() {
-  const { user, configured } = useAuth();
+  const { user, loading: authLoading, configured } = useAuth();
   const [trips, setTrips] = useState<SavedTrip[]>([]);
   const [loading, setLoading] = useState(true);
+  const [oldTripCount, setOldTripCount] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -52,9 +56,21 @@ export function TripsPageClient() {
   const [busyId, setBusyId] = useState<string | null>(null);
 
   useEffect(() => {
+    const timer = window.setTimeout(() => setOldTripCount(guestTripCount()), 0);
+    return () => window.clearTimeout(timer);
+  }, [authLoading, user]);
+
+  useEffect(() => {
+    if (authLoading) return;
+
+    if (!user) {
+      return;
+    }
+
     let active = true;
 
     const load = () => {
+      setLoading(true);
       listTrips()
         .then((next) => {
           if (!active) return;
@@ -69,12 +85,12 @@ export function TripsPageClient() {
     };
 
     load();
-    window.addEventListener("tripwise:trips-changed", load);
+    window.addEventListener("wanderwise:trips-changed", load);
     return () => {
       active = false;
-      window.removeEventListener("tripwise:trips-changed", load);
+      window.removeEventListener("wanderwise:trips-changed", load);
     };
-  }, []);
+  }, [authLoading, user]);
 
   function startRename(trip: SavedTrip) {
     setRenamingId(trip.id);
@@ -149,6 +165,88 @@ export function TripsPageClient() {
     }
   }
 
+  if (authLoading) {
+    return (
+      <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-busy="true">
+        <div className="glass h-32 animate-pulse" aria-label="Checking your session" />
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {[0, 1, 2, 3].map((item) => (
+            <div key={item} className="glass h-56 animate-pulse p-5">
+              <div className="h-3 w-24 rounded bg-accent-soft" />
+              <div className="mt-3 h-6 w-44 rounded bg-accent-soft" />
+              <div className="mt-4 h-20 rounded-xl bg-accent-soft/70" />
+            </div>
+          ))}
+        </div>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="mx-auto max-w-3xl px-4 py-14 sm:px-6">
+        <div className="glass p-8 text-center sm:p-10">
+          <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-primary">
+            <LockKeyhole className="h-7 w-7" aria-hidden="true" />
+          </span>
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-ink">
+            You&apos;re not signed in
+          </h1>
+          <p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted">
+            My Trips keeps your saved travel plans in one place. Sign in to see them, or create a
+            free account to start saving.
+          </p>
+
+          <ul className="mx-auto mt-5 max-w-md space-y-2 text-left">
+            {[
+              "Save any plan with one click",
+              "Open your trips on any phone or computer",
+              "Rename, edit and organise your trips",
+            ].map((benefit) => (
+              <li key={benefit} className="flex items-start gap-2 text-sm text-ink">
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                {benefit}
+              </li>
+            ))}
+          </ul>
+
+          {configured ? (
+            <div className="mt-6 flex flex-wrap justify-center gap-2">
+              <Link href="/login?next=%2Ftrips" className="btn-primary text-xs">
+                Sign in
+              </Link>
+              <Link href="/signup?next=%2Ftrips" className="btn-secondary text-xs">
+                Create account
+              </Link>
+            </div>
+          ) : (
+            <p className="status-warning mx-auto mt-6 max-w-lg rounded-xl px-3 py-2 text-xs leading-relaxed">
+              Sign-in is not available right now because Supabase is not configured on this
+              deployment. You can still plan and view trips for the current browser tab.
+            </p>
+          )}
+
+          <p className="mt-5 text-xs">
+            <Link
+              href="/planner"
+              className="inline-flex items-center gap-1 font-semibold text-muted underline-offset-2 hover:text-primary hover:underline"
+            >
+              Just exploring? Plan a trip without an account
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </p>
+
+          {oldTripCount > 0 ? (
+            <p className="status-warning mt-5 rounded-xl px-3 py-2 text-xs leading-relaxed">
+              We found {oldTripCount} trip{oldTripCount === 1 ? "" : "s"} saved on this device. Sign
+              in to add them to your account.
+            </p>
+          ) : null}
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -158,12 +256,10 @@ export function TripsPageClient() {
             My Trips
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted">
-            {configured && user
-              ? "Synced to your account, so your trips follow you to other devices."
-              : "Saved on this device. Sign in to save trips to your account and sync them."}
+            Synced to your account, so your trips follow you to other devices.
           </p>
         </div>
-        <Link href="/#planner" className="btn-primary text-xs">
+        <Link href="/planner" className="btn-primary text-xs">
           <Plus className="h-4 w-4" aria-hidden="true" />
           Plan a new trip
         </Link>
@@ -198,10 +294,10 @@ export function TripsPageClient() {
           </span>
           <h2 className="mt-4 text-2xl font-extrabold text-ink">No saved trips yet. Plan one!</h2>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
-            Generate a plan and save it. Guests keep trips on this device; signed-in travellers
-            keep them in their account.
+            Generate a plan and save it with one click. Your trips stay in your account and open on
+            any device.
           </p>
-          <Link href="/#planner" className="btn-primary mt-5 text-xs">
+          <Link href="/planner" className="btn-primary mt-5 text-xs">
             Start planning
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </Link>
@@ -302,9 +398,9 @@ export function TripsPageClient() {
                   className={cn(
                     "mt-2 inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold",
                     budgetStatus === "over"
-                      ? "border border-primary bg-white text-ink"
+                      ? "border border-amber-300 bg-amber-50 text-amber-800"
                       : budgetStatus === "within"
-                        ? "bg-accent-soft text-ink"
+                        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
                         : "bg-white/60 text-muted",
                   )}
                 >
@@ -357,9 +453,7 @@ export function TripsPageClient() {
       )}
 
       <p className="mt-6 text-center text-[10px] leading-relaxed text-muted">
-        {configured && user
-          ? "Cloud trips are protected by row-level security. Other accounts cannot read them."
-          : "Guest trips are stored with localStorage. Clearing site data or switching browsers removes them."}
+        Cloud trips are protected by row-level security. Other accounts cannot read them.
       </p>
 
       <Modal

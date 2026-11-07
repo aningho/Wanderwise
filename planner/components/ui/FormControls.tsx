@@ -530,7 +530,7 @@ export function InlineWarning({ children }: { children: ReactNode }) {
   return (
     <div
       role="status"
-      className="flex items-start gap-2 rounded-xl border border-primary/20 bg-white px-3 py-2 text-[11px] leading-relaxed text-ink"
+      className="status-warning flex items-start gap-2 rounded-xl px-3 py-2 text-[11px] leading-relaxed"
     >
       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>{children}</span>

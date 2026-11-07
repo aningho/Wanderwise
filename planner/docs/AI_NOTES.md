@@ -1,6 +1,6 @@
 # AI notes — Gemini + Tavily in plain words
 
-TripWise uses **two separate providers**:
+WanderWise uses **two separate providers**:
 
 1. **Google Gemini** writes the JSON plan.
 2. **Tavily Search** finds current web information first.
@@ -12,9 +12,11 @@ results to Gemini as research notes, then uses Tavily’s real URLs in the UI.
 Code:
 
 - `lib/ai/gemini.ts` — Gemini client and structured generation.
-- `lib/search/tavily.ts` — Tavily REST client.
-- `lib/ai/research.ts` — turns the trip request into Tavily queries.
-- `lib/ai/prompts/` — system prompts for discover, itinerary, what-if and safety.
+- `lib/search/tavily.ts` — Tavily REST client (Search + Extract).
+- `lib/ai/research.ts` — turns the trip request into Tavily queries for the base plan.
+- `lib/ai/enrichment.ts` — hotel, transport and food queries, fallback domains and 30-minute cache.
+- `lib/ai/sources.ts` — the editable domain allow-lists and MakeMyTrip category URLs.
+- `lib/ai/prompts/` — system prompts for discover, itinerary, what-if, safety and enrichment.
 - `app/api/` — server-only route handlers.
 
 ---
@@ -52,7 +54,7 @@ the nature of the what-if change.
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 const response = await ai.models.generateContent({
-  model: process.env.GEMINI_MODEL || "gemini-3.6-flash",
+  model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
   contents: JSON.stringify({ today, payload, research }),
   config: {
     systemInstruction: SYSTEM_PROMPT,
@@ -82,14 +84,14 @@ SDK's compatibility mapping.
 
 Every AI output field is required. Optional scalar values use `.nullable()` rather than
 `.optional()`, matching the existing plan/UI data model. If the JSON parse or zod validation
-fails, TripWise retries once with a short “return only valid JSON” correction.
+fails, WanderWise retries once with a short “return only valid JSON” correction.
 
 `response.text` is the generated JSON. We do **not** treat model-provided source URLs as
 trustworthy; the API routes replace them with Tavily's source list.
 
 ### Model
 
-The default is **`gemini-3.6-flash`**, with **`gemini-3.5-flash-lite`** as
+The default is **`gemini-3.5-flash-lite`**, with **`gemini-3.6-flash`** as
 `GEMINI_FALLBACK_MODEL`. Change either in `.env.local` to a model available to your account
 that supports structured output. The model name is never hardcoded into a component.
 
@@ -102,8 +104,9 @@ policy then made the UI look stuck at the final progress step. The app now:
 - caps each request at 90 seconds,
 - and makes one automatic fallback attempt on 404/429/5xx.
 
-A live plan with `gemini-3.6-flash` completed in about 48 seconds, discovery in about 24
-seconds, and safety in about 5 seconds. Free-tier latency can vary.
+In an earlier live test with `gemini-3.6-flash`, a plan completed in about 48 seconds,
+discovery in about 24 seconds, and safety in about 5 seconds. Free-tier latency can vary by
+model and region.
 
 Check the current model list and free-tier limits at:
 
@@ -252,13 +255,52 @@ API keys.
 
 ---
 
-## 9. Where to change things
+## 9. Hotel, transport and food enrichment (Part 6)
+
+The base plan is unchanged. After `/plan/[id]` renders, `components/plan/EnrichmentSections.tsx`
+calls three endpoints in parallel:
+
+```
+POST /api/enrich/hotels     → 3 options (Budget / Best value / Comfort)
+POST /api/enrich/transport  → outbound + return train, bus and flight options
+POST /api/enrich/food       → per-day breakfast/lunch/dinner/snacks and must-try dishes
+```
+
+Each route:
+
+1. Validates the request with `enrichmentRequestSchema`.
+2. Uses `lib/ai/enrichment.ts` to search the primary domains in `lib/ai/sources.ts`, then
+   fallbacks, then a general search.
+3. Calls Tavily Extract (`POST https://api.tavily.com/extract`) when the result snippets are
+   short.
+4. Sends only the trimmed research to Gemini with `hotelsContentSchema`,
+   `transportContentSchema` or `foodContentSchema`.
+5. Sanitises URLs against Tavily's source list and replaces unknown values with `null` / `NA`.
+6. Returns a 200 response with an empty result and a friendly note on failure, so the section
+   shows NA instead of breaking the plan.
+
+The three endpoint declarations use `export const maxDuration = 60`. Tavily enrichment results
+are cached for 30 minutes by the existing cache helper. The rate limit is the same
+10 requests/minute/IP used by the other AI routes.
+
+Honesty rules are stricter than the base plan: hotel names, prices, ratings, train numbers,
+fares and restaurant prices come only from Tavily text. Gemini may organise and paraphrase
+reviews but must not invent a business or a number. Every item carries `sourceName`,
+`sourceUrl`, `checkedAt` and a `priceStatus` of `found`, `estimate` or `na`.
+
+To lower Tavily credit usage, edit `lib/ai/enrichment.ts` (fewer queries/results) or raise the
+cache TTL. To change sources, edit only `lib/ai/sources.ts`.
+
+
+
+## 10. Where to change things
 
 - **Models**: `.env.local` → `GEMINI_MODEL`.
-- **Search queries**: `lib/ai/research.ts`.
+- **Search queries**: `lib/ai/research.ts` (base plan) and `lib/ai/enrichment.ts` (extras).
+- **Tavily domains**: `lib/ai/sources.ts`.
 - **Tavily request options**: `lib/search/tavily.ts`.
 - **Gemini call/retry**: `lib/ai/gemini.ts`.
-- **Prompt rules**: `lib/ai/prompts/rules.ts`.
+- **Prompt rules**: `lib/ai/prompts/rules.ts` and `lib/ai/prompts/enrichment.ts`.
 - **Job prompts**: `lib/ai/prompts/*.ts`.
-- **JSON shape**: `lib/schemas/plan.ts`.
+- **JSON shapes**: `lib/schemas/plan.ts` and `lib/schemas/enrichment.ts`.
 - **Fake data**: `lib/mock/`.

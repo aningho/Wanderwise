@@ -30,7 +30,7 @@ function ScoreRing({ score }: { score: number }) {
           cy="32"
           r={radius}
           fill="none"
-          stroke="rgba(10, 10, 10, 0.12)"
+          stroke="rgba(79, 70, 229, 0.14)"
           strokeWidth="6"
         />
         <circle

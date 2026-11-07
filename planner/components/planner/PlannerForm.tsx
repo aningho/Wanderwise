@@ -186,7 +186,7 @@ export function PlannerForm() {
     <>
       <form
         onSubmit={handleSubmit}
-        aria-label="TripWise planner"
+        aria-label="WanderWise planner"
         className="glass relative p-3 sm:p-5 lg:p-6"
       >
         <div className="flex flex-wrap items-center gap-3">
@@ -347,7 +347,7 @@ export function PlannerForm() {
         {error ? (
           <div
             role="alert"
-            className="mt-4 flex items-start gap-2 rounded-2xl border border-primary bg-primary px-3 py-2.5 text-xs leading-relaxed text-primary-foreground"
+            className="status-danger mt-4 flex items-start gap-2 rounded-2xl px-3 py-2.5 text-xs leading-relaxed"
           >
             <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             {error}

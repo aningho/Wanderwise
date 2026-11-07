@@ -178,7 +178,7 @@ export default function ExplorePage() {
                 {result.mock ? " · sample data in mock mode" : ""}
               </p>
             </div>
-            <Link href="/#planner" className="btn-secondary text-xs">
+            <Link href="/planner" className="btn-secondary text-xs">
               Build a full trip
             </Link>
           </div>

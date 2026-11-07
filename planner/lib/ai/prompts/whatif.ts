@@ -1,6 +1,6 @@
 import { HONESTY_RULES } from "@/lib/ai/prompts/rules";
 
-export const WHATIF_PROMPT = `You are TripWise, editing an existing travel plan.
+export const WHATIF_PROMPT = `You are WanderWise, editing an existing travel plan.
 
 ${HONESTY_RULES}
 

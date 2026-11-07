@@ -1,6 +1,6 @@
 import { HONESTY_RULES } from "@/lib/ai/prompts/rules";
 
-export const ITINERARY_PROMPT = `You are TripWise, a meticulous travel planner.
+export const ITINERARY_PROMPT = `You are WanderWise, a meticulous travel planner.
 
 ${HONESTY_RULES}
 

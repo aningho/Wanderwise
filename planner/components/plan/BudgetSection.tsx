@@ -15,7 +15,7 @@ import type { TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
-const COLORS = ["#0A0A0A", "#27272A", "#52525B", "#71717A", "#A1A1AA", "#D4D4D8", "#E4E4E7"];
+const COLORS = ["#4F46E5", "#6D4AFF", "#3B82F6", "#8B5CF6", "#60A5FA", "#A78BFA", "#C4B5FD"];
 
 type ChartItem = {
   label: string;
@@ -46,7 +46,7 @@ function DonutChart({ items, total }: { items: ChartItem[]; total: number }) {
           cy="60"
           r={radius}
           fill="none"
-          stroke="rgba(10, 10, 10, 0.12)"
+          stroke="rgba(79, 70, 229, 0.12)"
           strokeWidth="14"
         />
         {segments.map((segment) => (
@@ -122,9 +122,9 @@ export function BudgetSection({
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide",
             budget.status === "over"
-              ? "border border-primary bg-white text-ink"
+              ? "border border-amber-300 bg-amber-50 text-amber-800"
               : budget.status === "within"
-                ? "bg-accent-soft text-ink"
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
                 : "bg-white/60 text-muted",
           )}
         >
@@ -202,7 +202,7 @@ export function BudgetSection({
                     <td className="py-2.5 text-right tabular-nums text-ink">
                       <span className="inline-flex items-center gap-1">
                         {formatINR(line.perPerson.amount)}
-                        <CostBadge kind={line.perPerson.kind} />
+                        <CostBadge kind={line.perPerson.kind} status={line.priceStatus} />
                       </span>
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-muted">
@@ -233,7 +233,7 @@ export function BudgetSection({
             </table>
           </div>
           <p className="mt-2 text-[10px] leading-relaxed text-muted">
-            Costs marked &ldquo;verified&rdquo; were supported by Tavily research on this run.
+            Costs marked &ldquo;found&rdquo; were supported by Tavily research on this run.
             Everything else is a planning estimate. The style switch changes the estimates only —
             never a real booking.
           </p>

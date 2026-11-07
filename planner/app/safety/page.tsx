@@ -301,7 +301,7 @@ export default function SafetyPage() {
           <p className="mt-3 text-[10px] leading-relaxed text-muted">
             Confirm all safety details with official local sources before travelling. This lookup
             can miss recent changes.{" "}
-            <Link href="/#planner" className="link-accent">
+            <Link href="/planner" className="link-accent">
               Build a safety-aware trip plan
             </Link>
             .

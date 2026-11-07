@@ -6,6 +6,7 @@ import type { Source } from "@/lib/schemas/plan";
 import { safeHttpUrl } from "@/lib/format";
 
 const TAVILY_ENDPOINT = "https://api.tavily.com/search";
+const TAVILY_EXTRACT_ENDPOINT = "https://api.tavily.com/extract";
 const TAVILY_TTL_MS = 10 * 60_000;
 const MAX_QUERIES = 3;
 const MAX_RESULTS = 5;
@@ -63,11 +64,26 @@ function tavilyErrorForStatus(status: number): AiError {
   return new AiError("Tavily search is temporarily unavailable. Please try again.", 502);
 }
 
-async function searchOne(query: string, maxResults: number): Promise<TavilyResult[]> {
+async function searchOne(
+  query: string,
+  maxResults: number,
+  includeDomains?: string[],
+): Promise<TavilyResult[]> {
   const key = process.env.TAVILY_API_KEY;
   if (!key) {
     throw new AiError("No Tavily API key is configured on the server.", 500);
   }
+
+  const body: Record<string, unknown> = {
+    query,
+    search_depth: "basic",
+    chunks_per_source: 2,
+    max_results: maxResults,
+    topic: "general",
+    include_answer: false,
+    include_published_date: true,
+  };
+  if (includeDomains?.length) body.include_domains = includeDomains;
 
   let response: Response;
   try {
@@ -77,15 +93,7 @@ async function searchOne(query: string, maxResults: number): Promise<TavilyResul
         "Content-Type": "application/json",
         Authorization: `Bearer ${key}`,
       },
-      body: JSON.stringify({
-        query,
-        search_depth: "basic",
-        chunks_per_source: 2,
-        max_results: maxResults,
-        topic: "general",
-        include_answer: false,
-        include_published_date: true,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(25_000),
     });
   } catch {
@@ -134,7 +142,11 @@ async function searchOne(query: string, maxResults: number): Promise<TavilyResul
  */
 export async function searchTavily(
   rawQueries: string[],
-  options: { maxResults?: number } = {},
+  options: {
+    maxResults?: number;
+    includeDomains?: string[];
+    ttlMs?: number;
+  } = {},
 ): Promise<ResearchResult> {
   const queries = Array.from(
     new Set(
@@ -154,16 +166,18 @@ export async function searchTavily(
   }
 
   const maxResults = options.maxResults ?? MAX_RESULTS;
+  const includeDomains = options.includeDomains?.map((domain) => domain.trim()).filter(Boolean);
   const key = cacheKey({
     provider: "tavily",
     queries,
     maxResults,
+    includeDomains: includeDomains ?? [],
   });
   const cached = getCached<ResearchResult>(key);
   if (cached) return cached;
 
   const settled = await Promise.allSettled(
-    queries.map((query) => searchOne(query, maxResults)),
+    queries.map((query) => searchOne(query, maxResults, includeDomains)),
   );
   const results: TavilyResult[] = [];
   const failures: unknown[] = [];
@@ -202,6 +216,71 @@ export async function searchTavily(
     searchedAt: new Date().toISOString(),
   };
 
-  setCached(key, research, TAVILY_TTL_MS);
+  setCached(key, research, options.ttlMs ?? TAVILY_TTL_MS);
   return research;
+}
+
+const extractResponseSchema = z.object({
+  results: z
+    .array(
+      z.object({
+        url: z.string(),
+        raw_content: z.string().nullish(),
+      }),
+    )
+    .default([]),
+});
+
+/**
+ * Tavily Extract for pages whose search snippets are too short.
+ * Only returns content from the URLs Tavily supplied.
+ */
+export async function extractTavily(urls: string[]): Promise<TavilyResult[]> {
+  const key = process.env.TAVILY_API_KEY;
+  const cleanUrls = Array.from(new Set(urls.map((url) => safeHttpUrl(url)).filter(Boolean))).slice(
+    0,
+    3,
+  ) as string[];
+
+  if (!key || !cleanUrls.length) return [];
+
+  let response: Response;
+  try {
+    response = await fetch(TAVILY_EXTRACT_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${key}`,
+      },
+      body: JSON.stringify({ urls: cleanUrls }),
+      signal: AbortSignal.timeout(25_000),
+    });
+  } catch {
+    return [];
+  }
+
+  if (!response.ok) return [];
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return [];
+  }
+
+  const parsed = extractResponseSchema.safeParse(payload);
+  if (!parsed.success) return [];
+
+  return parsed.data.results
+    .map((item) => {
+      const url = safeHttpUrl(item.url);
+      const content = item.raw_content?.trim().slice(0, MAX_CONTENT_CHARS) ?? "";
+      if (!url || !content) return null;
+      return {
+        title: url,
+        url,
+        content,
+      } satisfies TavilyResult;
+    })
+    .filter((item): item is TavilyResult => item !== null);
 }

@@ -103,6 +103,7 @@ export const budgetLineSchema = z.object({
   category: z.string(),
   perPerson: moneySchema,
   groupTotal: moneySchema,
+  priceStatus: z.enum(["found", "estimate", "na"]).optional(),
 });
 
 export const budgetSchema = z.object({
