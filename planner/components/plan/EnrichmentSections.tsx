@@ -35,6 +35,7 @@ import { enrichmentRequestFor, runFood, runHotels, runTransport } from "@/lib/cl
 import { errorMessage } from "@/lib/utils";
 import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
 import { PlanSection } from "@/components/plan/PlanSection";
+import { Skeleton } from "@/components/wander";
 
 type EnrichState<T> = {
   loading: boolean;
@@ -137,11 +138,11 @@ function SkeletonCards({ count = 3 }: { count?: number }) {
   return (
     <div className="grid gap-2.5 sm:grid-cols-3" aria-label="Loading live details">
       {Array.from({ length: count }).map((_, index) => (
-        <div key={index} className="glass-soft h-48 animate-pulse p-4">
-          <div className="h-3 w-16 rounded bg-accent-soft" />
-          <div className="mt-3 h-5 w-40 rounded bg-accent-soft" />
-          <div className="mt-3 h-16 rounded-xl bg-accent-soft/70" />
-          <div className="mt-3 h-7 w-28 rounded-xl bg-accent-soft/70" />
+        <div key={index} className="glass-soft h-48 p-4">
+          <Skeleton className="h-3 w-16" />
+          <Skeleton className="mt-3 h-5 w-40" />
+          <Skeleton className="mt-3 h-16" />
+          <Skeleton className="mt-3 h-7 w-28" />
         </div>
       ))}
     </div>

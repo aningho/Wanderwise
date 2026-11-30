@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { motion, useReducedMotion } from "motion/react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -64,6 +65,7 @@ export function PlannerForm() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const reduced = useReducedMotion();
   const controllerRef = useRef<AbortController | null>(null);
   const detailsRef = useRef<HTMLDetailsElement>(null);
 
@@ -189,11 +191,16 @@ export function PlannerForm() {
         aria-label="WanderWise planner"
         className="glass relative p-3 sm:p-5 lg:p-6"
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/*
+            Mobile wraps the tabs onto their own line rather than scrolling them
+            under the Advanced control, where the third tab was getting clipped
+            at 375px. From sm up they sit inline with the mode switch.
+          */}
           <div
             role="group"
             aria-label="Planner mode"
-            className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-1"
+            className="order-2 flex basis-full flex-wrap gap-1.5 py-1 sm:order-1 sm:flex-1 sm:flex-nowrap"
           >
             {PLANNER_TABS.map((tab) => {
               const Icon = tabIcons[tab.id];
@@ -205,27 +212,37 @@ export function PlannerForm() {
                   onClick={() => handleTab(tab.id)}
                   aria-pressed={active}
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-2 rounded-2xl px-3.5 py-2.5 text-xs font-semibold transition sm:text-sm",
+                    "relative inline-flex shrink-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-xs font-semibold transition-colors sm:text-sm",
                     active
-                      ? "bg-accent text-white shadow-lg shadow-accent/25"
-                      : "border border-border bg-white/50 text-muted hover:bg-white/80 hover:text-ink   ",
+                      ? "text-primary-foreground"
+                      : "border border-border bg-white/50 text-muted hover:border-violet-200 hover:bg-white/80 hover:text-ink",
                   )}
                 >
-                  <Icon className="h-4 w-4" aria-hidden="true" />
-                  <span className="whitespace-nowrap">{tab.label}</span>
+                  {active ? (
+                    <motion.span
+                      layoutId="planner-tab-pill"
+                      className="absolute inset-0 rounded-full bg-gradient-to-br from-primary to-accent-strong shadow-lg shadow-primary/25"
+                      transition={
+                        reduced ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }
+                      }
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <Icon className="relative z-10 h-4 w-4" aria-hidden="true" />
+                  <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <details ref={detailsRef} className="relative shrink-0">
-            <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-2xl border border-border bg-white/50 px-3 py-2.5 text-xs font-semibold text-ink transition hover:bg-white/80    [&::-webkit-details-marker]:hidden">
-              <Settings2 className="h-4 w-4 text-accent" aria-hidden="true" />
+          <details ref={detailsRef} className="relative order-1 ml-auto shrink-0 sm:order-2">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-full border border-border bg-white/50 px-3 py-2.5 text-xs font-semibold text-ink transition hover:border-violet-200 hover:bg-white/80 [&::-webkit-details-marker]:hidden">
+              <Settings2 className="h-4 w-4 text-primary" aria-hidden="true" />
               <span className="hidden sm:inline">{advanced ? "Advanced Mode" : "Simple Mode"}</span>
               <span className="sm:hidden">{advanced ? "Advanced" : "Simple"}</span>
               <ChevronDown className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
             </summary>
-            <div className="absolute right-0 z-40 mt-2 w-72 rounded-2xl border border-border bg-[rgb(var(--surface))] p-2 shadow-2xl ">
+            <div className="glass absolute right-0 z-40 mt-2 w-72 p-2 shadow-lift">
               <button
                 type="button"
                 onClick={() => {
@@ -233,8 +250,8 @@ export function PlannerForm() {
                   closeAdvancedMenu();
                 }}
                 className={cn(
-                  "w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 ",
-                  advanced && "bg-accent-soft/70 ",
+                  "w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60",
+                  advanced && "bg-accent-soft/70",
                 )}
               >
                 <span className="block text-xs font-bold text-ink">Advanced</span>
@@ -249,8 +266,8 @@ export function PlannerForm() {
                   closeAdvancedMenu();
                 }}
                 className={cn(
-                  "mt-1 w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60 ",
-                  !advanced && "bg-accent-soft/70 ",
+                  "mt-1 w-full rounded-xl px-3 py-2.5 text-left transition hover:bg-accent-soft/60",
+                  !advanced && "bg-accent-soft/70",
                 )}
               >
                 <span className="block text-xs font-bold text-ink">Simple</span>
@@ -265,7 +282,7 @@ export function PlannerForm() {
                   setError("");
                   closeAdvancedMenu();
                 }}
-                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-muted transition hover:bg-white/60 hover:text-ink "
+                className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-muted transition hover:bg-white/60 hover:text-ink"
               >
                 <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                 Clear form
@@ -275,8 +292,8 @@ export function PlannerForm() {
         </div>
 
         {activeTab === "surprise" ? (
-          <div className="mt-3 rounded-2xl border border-accent/20 bg-accent-soft/40 p-3 ">
-            <p className="text-[11px] font-semibold text-accent">
+          <div className="mt-3 rounded-2xl border border-primary/15 bg-accent-soft/40 p-3">
+            <p className="text-[11px] font-semibold text-primary">
               Surprise Me uses only your starting point, dates or days, budget and group size.
             </p>
             <div className="mt-2 max-w-md">
@@ -372,10 +389,13 @@ export function PlannerForm() {
             <button
               type="submit"
               disabled={!inputPresent || loading}
-              className="btn-primary w-full sm:w-auto"
+              className="btn-primary group w-full sm:w-auto"
             >
               {buttonLabel}
-              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <Sparkles
+                className="h-4 w-4 transition-transform duration-150 group-hover:scale-110"
+                aria-hidden="true"
+              />
             </button>
           </div>
         </div>

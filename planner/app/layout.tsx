@@ -4,7 +4,7 @@ import { Caveat, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { LocalTripsImporter } from "@/components/auth/LocalTripsImporter";
-import { Background } from "@/components/layout/Background";
+import { Aurora } from "@/components/wander";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { APP_NAME } from "@/lib/appName";
@@ -40,7 +40,15 @@ export default function RootLayout({
     <html lang="en" data-scroll-behavior="smooth">
       <body className={`${jakarta.variable} ${caveat.variable} font-sans antialiased`}>
         <AuthProvider>
-          <Background />
+          {/*
+            Scroll-reveal sections start transparent for the fade-in. If
+            JavaScript never runs, force them visible so the page is still
+            readable instead of showing blank sections.
+          */}
+          <noscript>
+            <style>{`[data-reveal]{opacity:1!important;transform:none!important}`}</style>
+          </noscript>
+          <Aurora />
           <Navbar />
           <LocalTripsImporter />
           <div className="relative">{children}</div>

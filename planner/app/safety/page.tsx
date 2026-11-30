@@ -102,14 +102,14 @@ export default function SafetyPage() {
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <header className="glass p-6 sm:p-8">
-        <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-accent">
-          <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+        <span className="eyebrow flex items-center gap-1.5">
+          <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
           Safety first
-        </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+        </span>
+        <h1 className="mt-2 text-[clamp(1.75rem,3.2vw,2.75rem)] font-bold leading-tight tracking-[-0.02em] text-ink">
           Travel smart, not scared
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
           Emergency numbers, a practical way to read advisories, and a destination lookup that
           uses Tavily live search when the Gemini and Tavily keys are configured.
         </p>

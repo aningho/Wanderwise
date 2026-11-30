@@ -49,9 +49,9 @@ export function Modal({
       onClick={(event) => {
         if (event.target === ref.current) onClose();
       }}
-      className="m-auto w-[min(92vw,620px)] rounded-[24px] border border-border bg-[rgb(var(--surface))] p-0 text-ink shadow-2xl backdrop:bg-ink/40 backdrop:backdrop-blur-sm focus:outline-none "
+      className="m-auto w-[min(92vw,620px)] rounded-[24px] border border-white/80 bg-surface/95 p-0 text-ink shadow-lift backdrop:bg-ink/40 backdrop:backdrop-blur-sm focus:outline-none"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-border p-5 ">
+      <div className="flex items-start justify-between gap-4 border-b border-border/70 p-5">
         <div>
           <h2 id={titleId} className="text-lg font-extrabold tracking-tight">
             {title}
@@ -66,7 +66,7 @@ export function Modal({
           type="button"
           onClick={onClose}
           aria-label="Close dialog"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-ink "
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-muted transition hover:bg-accent-soft hover:text-ink"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>

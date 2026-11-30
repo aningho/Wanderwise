@@ -62,7 +62,7 @@ function OverlayPanel({
     >
       <div className="glass w-full max-w-lg p-6">
         <div className="flex items-start gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-accent text-white shadow-lg shadow-accent/30">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary to-accent-strong text-primary-foreground shadow-lg shadow-primary/30">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
           </span>
           <div>

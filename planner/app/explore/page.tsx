@@ -79,14 +79,14 @@ export default function ExplorePage() {
       <GenerationOverlay open={loading} onCancel={cancel} steps={steps} />
 
       <header className="glass p-6 sm:p-8">
-        <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-accent">
-          <Compass className="h-4 w-4" aria-hidden="true" />
+        <span className="eyebrow flex items-center gap-1.5">
+          <Compass className="h-4 w-4 text-primary" aria-hidden="true" />
           Explore by interest
-        </p>
-        <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
+        </span>
+        <h1 className="mt-2 text-[clamp(1.75rem,3.2vw,2.75rem)] font-bold leading-tight tracking-[-0.02em] text-ink">
           Follow a curiosity, not a top-10 list
         </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
           Search for something specific — old libraries, scuba, street food, railway history —
           and we&apos;ll suggest three places worth considering. No destination required.
         </p>

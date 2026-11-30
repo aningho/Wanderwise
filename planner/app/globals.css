@@ -2,17 +2,33 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * WanderWise design tokens — "Soft Glass Travel".
+ * One light theme only. There is no .dark block on purpose.
+ *
+ * Channels are stored as space-separated RGB so Tailwind can apply opacity
+ * (e.g. bg-surface/70). Values that are used directly in CSS keep hex/rgb.
+ */
 :root {
   color-scheme: light;
+
+  /* Page gradient (existing) */
   --bg-from: #dcebff;
   --bg-via: #e9e4ff;
   --bg-to: #faf9ff;
 
+  /* Aurora blob colours */
+  --aurora-violet: #8b7cff;
+  --aurora-sky: #7dd3fc;
+  --aurora-lavender: #c4b5fd;
+
+  /* Surfaces and text */
   --surface: 255 255 255;
   --border: 220 224 245;
   --text: 15 27 76;
-  --text-muted: 100 116 139;
+  --text-muted: 91 100 131; /* #5B6483 */
 
+  /* Brand */
   --primary: 79 70 229;
   --primary-hover: 109 74 255;
   --primary-foreground: 255 255 255;
@@ -22,6 +38,45 @@
   /* Backwards-compatible aliases for a few inline SVG values. */
   --accent: 79 70 229;
   --accent-strong: 109 74 255;
+
+  /* Status colours, always paired with an icon in the UI */
+  --success: 5 150 105;
+  --success-soft: 236 253 245;
+  --warning: 217 119 6;
+  --warning-soft: 255 251 235;
+  --danger: 225 29 72;
+  --danger-soft: 255 241 242;
+
+  /*
+   * shadcn-compatible variables. Any installed component that reads
+   * --background, --foreground, --card, --primary, --radius, etc. inherits
+   * WanderWise colours automatically instead of its own defaults.
+   * These are channels, matching how shadcn v3-style configs expect them.
+   */
+  --background: 250 249 255;
+  --foreground: 15 27 76;
+  --card: 255 255 255;
+  --card-foreground: 15 27 76;
+  --popover: 255 255 255;
+  --popover-foreground: 15 27 76;
+  --secondary: 238 234 255;
+  --secondary-foreground: 15 27 76;
+  --muted: 238 242 250;
+  --muted-foreground: 91 100 131;
+  --accent: 79 70 229;
+  --accent-foreground: 255 255 255;
+  --destructive: 225 29 72;
+  --destructive-foreground: 255 255 255;
+  --input: 220 224 245;
+  --radius: 24px;
+
+  /* Motion: one easing curve and three durations for the whole site */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-hover: 150ms;
+  --duration-ui: 250ms;
+  --duration-reveal: 600ms;
+  --reveal-rise: 16px;
+  --stagger: 60ms;
 }
 
 * {
@@ -68,16 +123,24 @@ body {
 }
 
 @layer components {
+  /*
+   * The single glass card recipe. `GlassCard` in components/wander renders the
+   * same classes, so plain `.glass` markup and the component stay in sync.
+   */
   .glass {
-    @apply rounded-[24px] border border-white/70 bg-surface/70 shadow-glass backdrop-blur-xl;
+    @apply rounded-[24px] border border-white/80 bg-surface/70 shadow-glass backdrop-blur-xl;
+  }
+
+  .glass-hover {
+    @apply transition duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:border-violet-200 hover:shadow-glass-hover;
   }
 
   .glass-soft {
-    @apply rounded-[20px] border border-white/60 bg-surface/55 shadow-soft backdrop-blur-md;
+    @apply rounded-[20px] border border-white/70 bg-surface/55 shadow-soft backdrop-blur-md;
   }
 
   .glass-input {
-    @apply w-full rounded-2xl border border-border bg-surface/80 px-4 py-2.5 text-sm text-ink shadow-sm outline-none transition placeholder:text-muted/60 focus:border-primary/60 focus:ring-4 focus:ring-primary/15;
+    @apply w-full rounded-xl border border-border bg-surface/80 px-4 py-2.5 text-sm text-ink shadow-sm outline-none transition placeholder:text-muted/70 focus:border-primary/60 focus:ring-4 focus:ring-primary/15;
   }
 
   .field-label {
@@ -88,20 +151,29 @@ body {
     @apply mt-1 text-[11px] leading-relaxed text-muted;
   }
 
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.12em] text-primary;
+  }
+
+  /*
+   * Buttons keep their native markup contract: these are classes, not React
+   * components, so existing <button> and <Link> usage keeps all its props.
+   * `Button` in components/wander adds loading, asChild and the arrow slot.
+   */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition hover:bg-primary-hover disabled:cursor-not-allowed disabled:bg-[#E4E4E7] disabled:text-[#6B7280] disabled:shadow-none;
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/25 transition duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:bg-primary-hover hover:shadow-xl hover:shadow-primary/30 active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:bg-[#E4E4E7] disabled:text-[#6B7280] disabled:shadow-none;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-2xl border border-border bg-white/70 px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-white;
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-border bg-white/70 px-5 py-2.5 text-sm font-semibold text-ink shadow-sm transition duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 hover:border-violet-200 hover:bg-white active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
   }
 
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-white/55 px-3 py-1.5 text-xs font-medium text-ink transition hover:border-primary/30 hover:bg-white;
+    @apply inline-flex items-center gap-1.5 rounded-full border border-border bg-white/55 px-3 py-1.5 text-xs font-medium text-ink transition duration-150 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-white active:translate-y-0 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-55;
   }
 
   .chip-active {
-    @apply border-primary bg-primary text-primary-foreground shadow-md shadow-primary/25 hover:bg-primary-hover;
+    @apply border-primary bg-primary text-primary-foreground shadow-md shadow-primary/25 hover:border-primary hover:bg-primary-hover;
   }
 
   .section-title {
@@ -127,14 +199,72 @@ body {
   .status-danger {
     @apply border border-red-200 bg-red-50 text-red-700;
   }
+
+  /* Decorative aurora blobs. Animation lives in tailwind.config.ts. */
+  .aurora-blob {
+    @apply pointer-events-none absolute rounded-full opacity-30 blur-3xl;
+    will-change: transform;
+  }
+
+  /* Shimmer used by the Skeleton component. */
+  .shimmer {
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.65) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+}
+
+/*
+ * Accessibility: honour the OS reduced-motion setting for everything,
+ * including installed components we did not write.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .aurora-blob {
+    animation: none !important;
+  }
 }
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/*
+ * Number inputs inside the stepper pill already have visible +/- buttons, so
+ * hide the browser spinners. Typing and arrow keys continue to work.
+ */
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+
+.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
 
 input[type="range"] {

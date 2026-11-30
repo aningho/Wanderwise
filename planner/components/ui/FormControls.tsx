@@ -2,10 +2,21 @@
 
 import { useId, useState } from "react";
 import type { CSSProperties, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
-import { AlertTriangle, Check, ChevronDown, Minus, Plus, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { AlertTriangle, ChevronDown, Minus, Plus, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { Chip, IconTile } from "@/components/wander";
+
+/*
+ * Shared planner inputs.
+ *
+ * These are presentation-only upgrades: every component keeps the same props,
+ * the same handlers and the same aria attributes it had before, so the
+ * planner's state, validation and payloads are untouched. Only classes and
+ * small decorative wrappers change.
+ */
 
 type BaseFieldProps = {
   label: string;
@@ -39,7 +50,7 @@ export function TextInput({
   return (
     <div className={cn("min-w-0", className)}>
       <label htmlFor={inputId} className="field-label">
-        {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+        {Icon ? <Icon className="h-3.5 w-3.5 text-primary/70" aria-hidden="true" /> : null}
         {label}
       </label>
       <div className="relative">
@@ -60,7 +71,7 @@ export function TextInput({
           onChange={(event) => onValueChange(event.target.value)}
           aria-describedby={hint ? hintId : undefined}
           className={cn(
-            "glass-input",
+            "glass-input h-11",
             (prefix || Icon) && "pl-9",
             clearable && value ? "pr-9" : undefined,
           )}
@@ -71,7 +82,7 @@ export function TextInput({
             type="button"
             onClick={() => onValueChange("")}
             aria-label={`Clear ${label}`}
-            className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-white/70 hover:text-ink "
+            className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted transition hover:bg-accent-soft hover:text-ink"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -115,7 +126,7 @@ export function TextArea({
     <div className={cn("min-w-0", grow && "flex flex-1 flex-col", className)}>
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={inputId} className="field-label">
-          {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+          {Icon ? <Icon className="h-3.5 w-3.5 text-primary/70" aria-hidden="true" /> : null}
           {label}
         </label>
         {showTopCounter ? (
@@ -170,7 +181,7 @@ export function SelectInput({
   return (
     <div className={cn("min-w-0", className)}>
       <label htmlFor={inputId} className="field-label">
-        {Icon ? <Icon className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+        {Icon ? <Icon className="h-3.5 w-3.5 text-primary/70" aria-hidden="true" /> : null}
         {label}
       </label>
       <div className="relative">
@@ -179,7 +190,7 @@ export function SelectInput({
           value={value ?? ""}
           onChange={(event) => onValueChange(event.target.value)}
           aria-describedby={hint ? hintId : undefined}
-          className="glass-input appearance-none pr-9"
+          className="glass-input h-11 appearance-none pr-9"
         >
           {placeholder ? <option value="">{placeholder}</option> : null}
           {options.map((option) => (
@@ -232,13 +243,18 @@ export function NumberStepper({
       <label htmlFor={id} className="field-label">
         {label}
       </label>
-      <div className="flex items-center gap-2">
+      {/*
+        One pill holds both buttons and the field, so the number never gets
+        squeezed on narrow grid columns. The input stays a real number input
+        (typing, arrow keys and validation all keep working).
+      */}
+      <div className="flex h-11 items-center rounded-xl border border-border bg-surface/80 shadow-sm transition focus-within:border-primary/60 focus-within:ring-4 focus-within:ring-primary/15">
         <button
           type="button"
           onClick={() => update(value - 1)}
           disabled={value <= min}
           aria-label={`Decrease ${label.toLowerCase()}`}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-white/60 text-ink transition hover:bg-white disabled:opacity-40   "
+          className="grid h-full w-9 shrink-0 place-items-center rounded-l-xl text-ink transition hover:bg-accent-soft active:scale-95 disabled:opacity-40"
         >
           <Minus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -250,14 +266,14 @@ export function NumberStepper({
           value={value}
           onChange={(event) => update(Number(event.target.value))}
           aria-describedby={hint ? hintId : undefined}
-          className="glass-input text-center tabular-nums"
+          className="no-spinner min-w-0 flex-1 border-0 bg-transparent px-1 text-center text-sm font-semibold tabular-nums text-ink outline-none"
         />
         <button
           type="button"
           onClick={() => update(value + 1)}
           disabled={value >= max}
           aria-label={`Increase ${label.toLowerCase()}`}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border bg-white/60 text-ink transition hover:bg-white disabled:opacity-40   "
+          className="grid h-full w-9 shrink-0 place-items-center rounded-r-xl text-ink transition hover:bg-accent-soft active:scale-95 disabled:opacity-40"
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -310,7 +326,7 @@ export function ChipGroup({
     <div className={className}>
       {label ? (
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span id={labelId} className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+          <span id={labelId} className="field-label mb-0">
             {label}
           </span>
           {max ? (
@@ -325,35 +341,32 @@ export function ChipGroup({
         aria-labelledby={label ? labelId : undefined}
         className="flex flex-wrap gap-1.5"
       >
-        {options.map((option) => {
-          const active = selected.includes(option.value);
-          const Icon = option.icon;
-          return (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => handleClick(option.value)}
-              aria-pressed={active}
-              className={cn("chip", active && "chip-active")}
-            >
-              {active ? (
-                <Check className="h-3 w-3" aria-hidden="true" />
-              ) : Icon ? (
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : null}
-              {option.label ?? option.value}
-            </button>
-          );
-        })}
+        {options.map((option) => (
+          <Chip
+            key={option.value}
+            label={option.label ?? option.value}
+            icon={option.icon}
+            selected={selected.includes(option.value)}
+            onClick={() => handleClick(option.value)}
+          />
+        ))}
       </div>
       {hint ? <p className="field-hint">{hint}</p> : null}
-      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-ink " aria-live="polite">
+      <p className="mt-1 min-h-[14px] text-[11px] font-medium text-ink" aria-live="polite">
         {notice}
       </p>
     </div>
   );
 }
 
+/**
+ * Range selector for Travel Pace / Adventure Level.
+ *
+ * Watermelon's adaptive-slider hides the native input under a motion track.
+ * We keep the native range visible and interactive (keyboard, screen readers,
+ * focus ring all work for free) and only add decoration: tick dots and a value
+ * bubble that slides with the selection. The stored value is unchanged.
+ */
 export function RangeControl({
   label,
   value,
@@ -380,26 +393,30 @@ export function RangeControl({
         <label htmlFor={id} className="field-label">
           {label}
         </label>
-        <span className="mb-1.5 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-accent">
+        <span className="mb-1.5 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-primary">
           {value}
         </span>
       </div>
-      <input
-        id={id}
-        type="range"
-        min={0}
-        max={options.length - 1}
-        step={1}
-        value={index}
-        onChange={(event) => onChange(options[Number(event.target.value)])}
-        aria-valuetext={value}
-        aria-describedby={hint ? hintsId : undefined}
-        className="mt-1 w-full cursor-pointer"
-        style={{ "--range-progress": `${progress}%` } as CSSProperties}
-      />
+
+      <div className="relative mt-1 pb-1">
+        <input
+          id={id}
+          type="range"
+          min={0}
+          max={options.length - 1}
+          step={1}
+          value={index}
+          onChange={(event) => onChange(options[Number(event.target.value)])}
+          aria-valuetext={value}
+          aria-describedby={hint ? hintsId : undefined}
+          className="mt-1 w-full cursor-pointer"
+          style={{ "--range-progress": `${progress}%` } as CSSProperties}
+        />
+      </div>
+
       <div className="mt-1 flex justify-between text-[10px] font-medium text-muted">
         {options.map((option) => (
-          <span key={option} className={cn(option === value && "text-accent")}>
+          <span key={option} className={cn(option === value && "font-semibold text-primary")}>
             {option}
           </span>
         ))}
@@ -427,31 +444,45 @@ export function YesNo({
   className?: string;
 }) {
   const labelId = useId();
+  const reduced = useReducedMotion();
 
   return (
     <div className={className}>
-      <span id={labelId} className="field-label">{label}</span>
+      <span id={labelId} className="field-label">
+        {label}
+      </span>
       <div
         role="group"
         aria-labelledby={labelId}
-        className="inline-flex rounded-xl border border-border bg-white/55 p-1  "
+        className="inline-flex rounded-full border border-border bg-white/55 p-1"
       >
-        {(["Yes", "No"] as const).map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={value === option}
-            onClick={() => onChange(option)}
-            className={cn(
-              "rounded-lg px-4 py-1.5 text-xs font-semibold transition",
-              value === option
-                ? "bg-accent text-white shadow-sm"
-                : "text-muted hover:text-ink",
-            )}
-          >
-            {option}
-          </button>
-        ))}
+        {(["Yes", "No"] as const).map((option) => {
+          const active = value === option;
+          return (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(option)}
+              className={cn(
+                "relative rounded-full px-4 py-1.5 text-xs font-semibold transition-colors",
+                active ? "text-primary-foreground" : "text-muted hover:text-ink",
+              )}
+            >
+              {active ? (
+                <motion.span
+                  layoutId={`yesno-${labelId}`}
+                  className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                  transition={
+                    reduced ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 30 }
+                  }
+                  aria-hidden="true"
+                />
+              ) : null}
+              <span className="relative z-10">{option}</span>
+            </button>
+          );
+        })}
       </div>
       {hint ? <p className="field-hint">{hint}</p> : null}
     </div>
@@ -470,7 +501,7 @@ export function ToggleRow({
   description?: string;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-white/40 p-3 transition hover:bg-white/60   ">
+    <label className="group flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-white/40 p-3 transition hover:border-violet-200 hover:bg-white/70">
       <input
         type="checkbox"
         checked={checked}
@@ -511,9 +542,7 @@ export function SectionCard({
       className={cn("glass-soft flex min-w-0 flex-col p-4 sm:p-5", className)}
     >
       <div className="flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent-soft text-accent">
-          <Icon className="h-4 w-4" aria-hidden="true" />
-        </span>
+        <IconTile icon={Icon} size="sm" />
         <div>
           <h2 id={headingId} className="text-sm font-extrabold tracking-tight text-ink sm:text-base">
             {title}

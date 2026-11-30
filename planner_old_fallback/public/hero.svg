@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 680" role="img" aria-labelledby="title desc">
+  <title id="title">Traveller looking out over a Greek-island-style sea view</title>
+  <desc id="desc">A soft illustrated placeholder: a backpacker on a cliff, blue sea, white buildings, and a wooden signpost reading Explore, Discover, Travel, Repeat.</desc>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#DCEBFF"/>
+      <stop offset="0.48" stop-color="#DCEBFF"/>
+      <stop offset="1" stop-color="#E9E4FF"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#93C5FD"/>
+      <stop offset="0.55" stop-color="#60A5FA"/>
+      <stop offset="1" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="cliff" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FDE9B8"/>
+      <stop offset="1" stop-color="#E7C57C"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#B08968"/>
+      <stop offset="1" stop-color="#7C5A3C"/>
+    </linearGradient>
+    <linearGradient id="dome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#93C5FD"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.4" cy="0.4" r="0.65">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.7" stop-color="#FDE68A"/>
+      <stop offset="1" stop-color="#FACC15" stop-opacity="0.2"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="12"/>
+    </filter>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#4F46E5" flood-opacity="0.18"/>
+    </filter>
+    <clipPath id="frame">
+      <rect width="880" height="680" rx="32"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="880" height="680" fill="url(#sky)"/>
+    <circle cx="704" cy="132" r="86" fill="url(#sun)"/>
+    <circle cx="704" cy="132" r="44" fill="#ffffff" opacity="0.8"/>
+
+    <g fill="#ffffff" opacity="0.55">
+      <ellipse cx="160" cy="118" rx="96" ry="26"/>
+      <ellipse cx="232" cy="108" rx="62" ry="20"/>
+      <ellipse cx="102" cy="104" rx="48" ry="16"/>
+      <ellipse cx="594" cy="78" rx="72" ry="18"/>
+      <ellipse cx="648" cy="70" rx="42" ry="13"/>
+    </g>
+
+    <path d="M0 402 C120 368 210 380 306 406 C420 438 520 440 640 418 C740 400 810 398 880 416 L880 680 L0 680 Z" fill="url(#sea)"/>
+    <g stroke="#DBEAFE" stroke-linecap="round" opacity="0.55">
+      <path d="M58 456 h84" stroke-width="4"/>
+      <path d="M186 490 h54" stroke-width="3"/>
+      <path d="M370 468 h96" stroke-width="4"/>
+      <path d="M556 506 h70" stroke-width="3"/>
+      <path d="M712 466 h92" stroke-width="4"/>
+      <path d="M640 552 h120" stroke-width="3"/>
+      <path d="M230 574 h66" stroke-width="3"/>
+    </g>
+
+    <g opacity="0.9">
+      <path d="M560 380 C598 344 636 344 674 378 C648 376 628 382 610 396 C590 382 576 378 560 380 Z" fill="#64748B"/>
+      <path d="M642 380 C676 352 718 354 748 382 C720 376 700 384 684 396 C666 384 654 380 642 380 Z" fill="#C9A45C" opacity="0.8"/>
+      <path d="M430 386 C452 364 472 364 494 384 C476 382 464 388 452 398 C444 388 438 386 430 386 Z" fill="#64748B" opacity="0.7"/>
+    </g>
+
+    <g filter="url(#shadow)">
+      <path d="M0 584 C88 540 176 544 268 590 C350 630 430 626 520 596 C610 566 700 572 790 610 C830 626 860 634 880 634 L880 680 L0 680 Z" fill="url(#cliff)"/>
+      <path d="M0 612 C100 578 184 584 268 620 C360 660 448 650 540 622 C634 592 730 598 820 632 C842 640 862 646 880 648 L880 680 L0 680 Z" fill="#C9A45C" opacity="0.42"/>
+    </g>
+
+    <g transform="translate(566 430)">
+      <path d="M60 84 L66 48 L122 48 L128 84 Z" fill="#fefefe"/>
+      <rect x="74" y="56" width="34" height="28" rx="4" fill="#93C5FD"/>
+      <path d="M60 84 L128 84 L136 94 L52 94 Z" fill="#e8e8e8"/>
+      <path d="M92 48 C82 48 74 40 74 30 C74 20 82 12 92 12 C102 12 110 20 110 30 C110 40 102 48 92 48 Z" fill="url(#dome)"/>
+      <path d="M110 84 L110 58" stroke="#d5d5d5" stroke-width="3"/>
+      <path d="M158 86 L162 54 L210 54 L214 86 Z" fill="#ffffff"/>
+      <rect x="172" y="62" width="26" height="24" rx="3" fill="#93C5FD"/>
+      <path d="M158 86 L214 86 L220 94 L152 94 Z" fill="#e3e3e3"/>
+      <path d="M184 54 C176 54 170 48 170 40 C170 32 176 26 184 26 C192 26 198 32 198 40 C198 48 192 54 184 54 Z" fill="#D2B48C" opacity="0.9"/>
+      <path d="M240 92 L244 64 L282 64 L286 92 Z" fill="#ffffff"/>
+      <rect x="252" y="72" width="20" height="18" rx="3" fill="#93C5FD"/>
+      <path d="M240 92 L286 92 L292 99 L234 99 Z" fill="#e8e8e8"/>
+      <path d="M0 102 C40 92 88 96 128 110 L192 132 L204 168 L0 168 Z" fill="#969696" opacity="0.5"/>
+    </g>
+
+    <g opacity="0.85" fill="#FFFFFF">
+      <rect x="88" y="424" width="52" height="78" rx="4"/>
+      <rect x="106" y="410" width="16" height="18" rx="3" fill="#93C5FD"/>
+      <rect x="150" y="444" width="40" height="58" rx="3"/>
+      <rect x="164" y="432" width="12" height="14" rx="2" fill="#93C5FD"/>
+    </g>
+
+    <!-- traveller -->
+    <g transform="translate(286 348)">
+      <ellipse cx="76" cy="240" rx="74" ry="16" fill="#4F46E5" opacity="0.2"/>
+      <path d="M54 220 L58 170 L96 170 L101 220 Z" fill="#334155"/>
+      <path d="M55 170 C46 160 44 142 52 130 L98 130 C106 144 104 160 98 170 Z" fill="#F5C89B"/>
+      <rect x="52" y="120" width="48" height="48" rx="16" fill="#4F46E5"/>
+      <path d="M45 168 C35 166 28 166 24 170 L26 184 L44 184 Z" fill="#F5C89B"/>
+      <path d="M100 169 C112 164 124 166 132 172 L128 186 L102 184 Z" fill="#F5C89B"/>
+      <circle cx="77" cy="98" r="29" fill="#F5C89B"/>
+      <path d="M51 94 C50 74 63 62 79 62 C96 62 107 76 104 96 C97 88 86 84 77 84 C68 84 58 88 51 94 Z" fill="#1F2937"/>
+      <circle cx="67" cy="99" r="2.4" fill="#1F2937"/>
+      <circle cx="86" cy="99" r="2.4" fill="#1F2937"/>
+      <path d="M71 108 C74 111 80 111 83 108" stroke="#B45309" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <path d="M50 168 C34 168 22 182 20 202 L22 220 L46 220 L49 196 Z" fill="#4F46E5"/>
+      <path d="M102 168 C119 174 127 188 126 206 L124 220 L102 220 L100 196 Z" fill="#4F46E5"/>
+      <path d="M62 170 L66 220" stroke="#312E81" stroke-width="3" opacity="0.5"/>
+      <path d="M91 170 L88 220" stroke="#312E81" stroke-width="3" opacity="0.5"/>
+      <rect x="16" y="118" width="38" height="66" rx="15" fill="#F59E0B"/>
+      <path d="M16 132 C4 136 0 146 2 158 L18 162 Z" fill="#D97706"/>
+      <rect x="24" y="128" width="22" height="8" rx="4" fill="#B45309"/>
+      <path d="M48 220 L44 246 L58 246 L62 220 Z" fill="#334155"/>
+      <path d="M96 220 L100 246 L114 246 L110 220 Z" fill="#334155"/>
+      <path d="M42 246 h20 v8 H38z" fill="#111827"/>
+      <path d="M96 246 h20 v8 H92z" fill="#111827"/>
+      <path d="M128 184 C136 178 144 180 148 188" stroke="#4F46E5" stroke-width="6" fill="none" stroke-linecap="round"/>
+      <rect x="146" y="184" width="18" height="14" rx="4" fill="#1F2937"/>
+      <circle cx="155" cy="191" r="3.6" fill="#93C5FD"/>
+    </g>
+
+    <!-- signpost -->
+    <g transform="translate(560 286)" filter="url(#shadow)">
+      <rect x="56" y="92" width="20" height="250" rx="7" fill="url(#wood)"/>
+      <rect x="63" y="92" width="6" height="250" rx="3" fill="#D2B48C" opacity="0.45"/>
+      <g transform="translate(0 98)">
+        <path d="M0 0 H124 L152 24 L124 48 H0 Z" fill="#B08968"/>
+        <path d="M0 5 H120 L145 24 L120 43 H0 Z" fill="#D2B48C"/>
+        <text x="24" y="31" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="2" fill="#fefefe">EXPLORE</text>
+      </g>
+      <g transform="translate(10 172)">
+        <path d="M18 0 H142 L170 24 L142 48 H18 Z" fill="#8B5E3C"/>
+        <path d="M18 5 H138 L158 24 L138 43 H18 Z" fill="#A9784F"/>
+        <text x="42" y="31" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="2" fill="#fefefe">DISCOVER</text>
+      </g>
+      <g transform="translate(0 246)">
+        <path d="M0 0 H118 L146 24 L118 48 H0 Z" fill="#B08968"/>
+        <path d="M0 5 H114 L139 24 L114 43 H0 Z" fill="#D2B48C"/>
+        <text x="28" y="31" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="2" fill="#fefefe">TRAVEL</text>
+      </g>
+      <g transform="translate(10 312)">
+        <path d="M18 0 H134 L162 24 L134 48 H18 Z" fill="#8B5E3C"/>
+        <path d="M18 5 H130 L150 24 L130 43 H18 Z" fill="#A9784F"/>
+        <text x="40" y="31" font-family="ui-sans-serif, system-ui, sans-serif" font-size="17" font-weight="700" letter-spacing="2" fill="#fefefe">REPEAT</text>
+      </g>
+      <path d="M40 340 C36 354 34 364 34 374" stroke="#60A5FA" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <ellipse cx="24" cy="368" rx="13" ry="6" fill="#65A30D" transform="rotate(-24 24 368)"/>
+      <ellipse cx="44" cy="376" rx="14" ry="6" fill="#4D7C0F" transform="rotate(20 44 376)"/>
+    </g>
+
+    <!-- dashed flight path + paper plane -->
+    <path d="M92 220 C186 164 264 196 338 160 C392 134 430 142 470 170" fill="none" stroke="#6D4AFF" stroke-width="2.4" stroke-dasharray="3 9" stroke-linecap="round" opacity="0.65"/>
+    <g transform="translate(464 156) rotate(18)">
+      <path d="M0 12 L34 0 L24 18 L14 15 L0 12 Z" fill="#4F46E5"/>
+      <path d="M14 15 L24 18 L18 27 Z" fill="#6D4AFF"/>
+    </g>
+
+    <g stroke="#64748B" stroke-width="2" fill="none" opacity="0.45" stroke-linecap="round">
+      <path d="M206 190 q10 -10 20 0 q10 -10 20 0"/>
+      <path d="M250 164 q8 -8 16 0 q8 -8 16 0"/>
+    </g>
+
+    <g fill="#ffffff" opacity="0.32">
+      <circle cx="760" cy="250" r="3"/>
+      <circle cx="792" cy="284" r="2"/>
+      <circle cx="716" cy="300" r="2.5"/>
+      <circle cx="120" cy="326" r="2"/>
+    </g>
+  </g>
+</svg>

@@ -36,6 +36,7 @@ import {
 import { cn, errorMessage } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Modal } from "@/components/ui/Modal";
+import { Skeleton } from "@/components/wander";
 
 function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
   if (status === "over") return <AlertTriangle className="h-3 w-3" aria-hidden="true" />;
@@ -168,13 +169,16 @@ export function TripsPageClient() {
   if (authLoading) {
     return (
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-busy="true">
-        <div className="glass h-32 animate-pulse" aria-label="Checking your session" />
+        <div className="glass h-32 p-5" aria-label="Checking your session">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="mt-3 h-6 w-56" />
+        </div>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           {[0, 1, 2, 3].map((item) => (
-            <div key={item} className="glass h-56 animate-pulse p-5">
-              <div className="h-3 w-24 rounded bg-accent-soft" />
-              <div className="mt-3 h-6 w-44 rounded bg-accent-soft" />
-              <div className="mt-4 h-20 rounded-xl bg-accent-soft/70" />
+            <div key={item} className="glass h-56 p-5">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-3 h-6 w-44" />
+              <Skeleton className="mt-4 h-20 rounded-xl" />
             </div>
           ))}
         </div>
@@ -279,11 +283,11 @@ export function TripsPageClient() {
       {loading ? (
         <div className="grid gap-3 md:grid-cols-2" aria-label="Loading saved trips">
           {[0, 1, 2, 3].map((item) => (
-            <div key={item} className="glass h-64 animate-pulse p-5">
-              <div className="h-3 w-24 rounded bg-accent-soft" />
-              <div className="mt-3 h-6 w-44 rounded bg-accent-soft" />
-              <div className="mt-4 h-20 rounded-xl bg-accent-soft/70" />
-              <div className="mt-4 h-8 w-32 rounded-xl bg-accent-soft/70" />
+            <div key={item} className="glass h-64 p-5">
+              <Skeleton className="h-3 w-24" />
+              <Skeleton className="mt-3 h-6 w-44" />
+              <Skeleton className="mt-4 h-20" />
+              <Skeleton className="mt-4 h-8 w-32" />
             </div>
           ))}
         </div>

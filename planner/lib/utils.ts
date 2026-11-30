@@ -1,5 +1,12 @@
-export function cn(...classes: Array<string | false | null | undefined>): string {
-  return classes.filter(Boolean).join(" ");
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+/**
+ * Join class names and let later Tailwind classes win over earlier ones.
+ * Components copied from shadcn-style registries expect this behaviour.
+ */
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
 }
 
 /** Remove empty strings, empty arrays and undefined values before API calls. */

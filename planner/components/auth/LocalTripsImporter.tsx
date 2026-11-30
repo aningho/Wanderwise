@@ -77,38 +77,45 @@ export function LocalTripsImporter() {
 
   return (
     <>
-      <Modal
-        open={open}
-        onClose={skip}
-        title="Add your local trips?"
-        description="These trips were saved on this device before you signed in."
-      >
-        <div className="flex items-start gap-3 rounded-2xl border border-border bg-accent-soft p-3">
-          <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-ink" aria-hidden="true" />
-          <p className="text-sm leading-relaxed text-ink">
-            We found {count} trip{count === 1 ? "" : "s"} on this device. Add them to your account
-            so they follow you to other devices?
+      {/*
+        Only mount the dialog while it is open. The native <dialog> is rendered into the
+        page even when closed, which leaked the "Add your local trips?" copy into the HTML
+        for signed-out visitors and anyone with zero local trips.
+      */}
+      {open ? (
+        <Modal
+          open={open}
+          onClose={skip}
+          title="Add your local trips?"
+          description="These trips were saved on this device before you signed in."
+        >
+          <div className="flex items-start gap-3 rounded-2xl border border-border bg-accent-soft p-3">
+            <HardDrive className="mt-0.5 h-5 w-5 shrink-0 text-ink" aria-hidden="true" />
+            <p className="text-sm leading-relaxed text-ink">
+              We found {count} trip{count === 1 ? "" : "s"} on this device. Add them to your account
+              so they follow you to other devices?
+            </p>
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            Imported trips are removed from this browser after a successful save. If something fails,
+            the remaining trips stay here.
           </p>
-        </div>
-        <p className="mt-3 text-xs leading-relaxed text-muted">
-          Imported trips are removed from this browser after a successful save. If something fails,
-          the remaining trips stay here.
-        </p>
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={skip} disabled={busy} className="btn-secondary text-xs">
-            Skip
-          </button>
-          <button
-            type="button"
-            onClick={importTrips}
-            disabled={busy}
-            className="btn-primary text-xs"
-          >
-            <CloudUpload className="h-4 w-4" aria-hidden="true" />
-            {busy ? "Importing..." : "Import trips"}
-          </button>
-        </div>
-      </Modal>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={skip} disabled={busy} className="btn-secondary text-xs">
+              Skip
+            </button>
+            <button
+              type="button"
+              onClick={importTrips}
+              disabled={busy}
+              className="btn-primary text-xs"
+            >
+              <CloudUpload className="h-4 w-4" aria-hidden="true" />
+              {busy ? "Importing..." : "Import trips"}
+            </button>
+          </div>
+        </Modal>
+      ) : null}
 
       {notice ? (
         <div
