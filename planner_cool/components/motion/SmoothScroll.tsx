@@ -2,33 +2,29 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { ReactLenis, type LenisRef } from "lenis/react";
+import { ReactLenis, useLenis } from "lenis/react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-
-import { MEDIA } from "@/lib/motion";
 
 gsap.registerPlugin(ScrollTrigger);
 
 /**
  * Lenis driven by the GSAP ticker.
  *
- * Lenis never runs its own RAF. One ticker drives both libraries, ScrollTrigger
- * is updated on every Lenis scroll, and all listeners are removed on unmount.
- * Reduced-motion users get the wrapper but no tick and no smooth wheel, so
- * native scrolling is used.
+ * <ReactLenis> creates its instance one effect after mount, so the wiring has
+ * to live in a child that reads the instance from Lenis context. Reading the
+ * forwarded ref once on mount raced the creation, leaving Lenis with
+ * autoRaf: false and no ticker: it kept preventDefault on the wheel but the
+ * page never moved. The ticker now attaches as soon as the instance exists.
  */
-export function SmoothScroll({ children }: { children: React.ReactNode }) {
-  const lenisRef = useRef<LenisRef>(null);
+function ScrollEngine() {
+  const lenis = useLenis();
   const pathname = usePathname();
   const firstRoute = useRef(true);
   const popped = useRef(false);
 
   useEffect(() => {
-    const lenis = lenisRef.current?.lenis;
     if (!lenis) return;
-
-    const reduced = window.matchMedia(MEDIA.reduced).matches;
 
     function update(time: number) {
       lenis?.raf(time * 1000);
@@ -36,11 +32,9 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
 
     const onScroll = () => ScrollTrigger.update();
 
-    if (!reduced) {
-      lenis.on("scroll", onScroll);
-      gsap.ticker.add(update);
-      gsap.ticker.lagSmoothing(0);
-    }
+    lenis.on("scroll", onScroll);
+    gsap.ticker.add(update);
+    gsap.ticker.lagSmoothing(0);
 
     // Native <dialog> modals lock body scroll. Stop Lenis while one is open so
     // the page behind the modal cannot be scrolled by the wheel.
@@ -88,7 +82,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
       lenis.off("scroll", onScroll);
       gsap.ticker.remove(update);
     };
-  }, []);
+  }, [lenis]);
 
   useEffect(() => {
     if (firstRoute.current) {
@@ -98,7 +92,6 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
 
     // Keep browser back/forward restoration, but start fresh on a normal link.
     if (!popped.current) {
-      const lenis = lenisRef.current?.lenis;
       if (lenis) lenis.scrollTo(0, { immediate: true });
       else window.scrollTo(0, 0);
     }
@@ -106,12 +99,15 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
 
     const timer = window.setTimeout(() => ScrollTrigger.refresh(), 140);
     return () => window.clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, lenis]);
 
+  return null;
+}
+
+export function SmoothScroll({ children }: { children: React.ReactNode }) {
   return (
     <ReactLenis
       root
-      ref={lenisRef}
       options={{
         autoRaf: false,
         smoothWheel: true,
@@ -120,6 +116,7 @@ export function SmoothScroll({ children }: { children: React.ReactNode }) {
         anchors: false,
       }}
     >
+      <ScrollEngine />
       {children}
     </ReactLenis>
   );
