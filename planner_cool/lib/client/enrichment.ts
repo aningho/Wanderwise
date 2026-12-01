@@ -1,0 +1,82 @@
+import type {
+  EnrichmentRequest,
+  FoodResult,
+  HotelsResult,
+  TransportResult,
+} from "@/lib/schemas/enrichment";
+import type { TripPlan } from "@/lib/schemas/plan";
+import type { TripRequest } from "@/lib/schemas/tripRequest";
+
+async function postEnrichment<T>(
+  url: string,
+  body: EnrichmentRequest,
+  signal?: AbortSignal,
+): Promise<T> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // The friendly message below covers an empty response.
+  }
+
+  if (!response.ok) {
+    const message =
+      data && typeof data === "object" && "error" in data && typeof data.error === "string"
+        ? data.error
+        : `The details request failed (${response.status}).`;
+    throw new Error(message);
+  }
+
+  return data as T;
+}
+
+export function enrichmentRequestFor(
+  plan: TripPlan,
+  request: TripRequest,
+): EnrichmentRequest {
+  return {
+    destination: plan.destination.name,
+    from: request.from,
+    days: plan.facts.days,
+    people: plan.facts.travellers,
+    budget: request.budget,
+    budgetMode: request.budgetMode,
+    startDate: plan.facts.startDate ?? undefined,
+    travelType: request.travelType,
+    travelModes: request.travelModes,
+    accommodation: request.accommodation,
+    foodPreference: request.foodPreference,
+    dietaryRestriction: request.health?.dietaryRestrictions,
+    allergies: request.health?.allergies,
+    peopleWithKids: request.extras?.withKids,
+    peopleWithSeniors: request.extras?.withSeniors,
+  };
+}
+
+export function runHotels(
+  input: EnrichmentRequest,
+  signal?: AbortSignal,
+): Promise<HotelsResult> {
+  return postEnrichment<HotelsResult>("/api/enrich/hotels", input, signal);
+}
+
+export function runTransport(
+  input: EnrichmentRequest,
+  signal?: AbortSignal,
+): Promise<TransportResult> {
+  return postEnrichment<TransportResult>("/api/enrich/transport", input, signal);
+}
+
+export function runFood(
+  input: EnrichmentRequest,
+  signal?: AbortSignal,
+): Promise<FoodResult> {
+  return postEnrichment<FoodResult>("/api/enrich/food", input, signal);
+}

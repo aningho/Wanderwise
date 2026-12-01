@@ -1,0 +1,325 @@
+# WanderWise
+
+WanderWise is an AI travel planner built with **Next.js App Router + TypeScript + Tailwind CSS**.
+It turns a few optional preferences into destination ideas or a full day-by-day trip, with a
+budget, safety notes, a checklist, a map and editable activities.
+
+- **Google Gemini** (server-only) organises and writes the plan.
+- **Tavily Search / Extract** supplies live web research, including hotels, transport and food.
+- **Supabase Auth + Postgres with Row Level Security** stores trips for signed-in users.
+- Guests can generate and view plans. **Saving a trip requires an account.**
+
+The app still builds and runs without any API keys: AI calls fall back to realistic sample data,
+and enrichment sections show **NA** instead of inventing details.
+
+---
+
+## Quick start
+
+```bash
+npm install
+npm run dev
+```
+
+Open <http://localhost:3000>.
+
+```bash
+npm run build
+npm run lint
+npm run typecheck
+npm test
+```
+
+Add a local `.env.local` (copy `.env.example`). `.env.local` is gitignored.
+
+```env
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-3.5-flash-lite
+GEMINI_FALLBACK_MODEL=gemini-3.6-flash
+TAVILY_API_KEY=...
+MOCK_AI=false
+NEXT_PUBLIC_APP_NAME=WanderWise
+
+NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
+```
+
+`GEMINI_API_KEY` and `TAVILY_API_KEY` are server-only. The two Supabase values are public by
+design and protected by RLS. **Never add a service role key.**
+
+If Supabase is not configured, sign-in is disabled with a friendly message and guests can still
+plan. If Tavily is missing, the hotel/transport/food sections show NA and the base plan keeps
+working.
+
+### AI layer
+
+Gemini generates structured JSON; Tavily supplies trimmed research first. Gemini has no search
+tool of its own, and route handlers replace model-generated URLs with Tavily's real sources. You
+can change the model and query builders in `.env.local`, `lib/ai/research.ts`,
+`lib/ai/enrichment.ts` and `lib/ai/sources.ts`.
+
+If Gemini is busy, the app tries the fallback model once, disables SDK auto-retries, and has a
+90-second hard timeout so the progress UI cannot hang forever.
+
+---
+
+## Supabase setup
+
+### 1. Create a project
+
+1. Create a project at <https://supabase.com/dashboard>.
+2. Open **Project Settings → API** (or the **Connect** dialog).
+3. Copy the **Project URL** and the **anon key**. Newer dashboards may call it a
+   **publishable key**; both `NEXT_PUBLIC_SUPABASE_ANON_KEY` and
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` work.
+4. Do not copy the service role key into this app.
+
+### 2. Create the database
+
+Open **SQL Editor**, paste the contents of [`supabase/schema.sql`](supabase/schema.sql), and run
+it. It creates the `trips` table, an index, four owner-only RLS policies and an `updated_at`
+trigger.
+
+### 3. Configure auth URLs
+
+In Supabase → **Authentication → URL Configuration**:
+
+- **Site URL**: `https://wanderwise-q2pe.vercel.app`
+- **Redirect URLs**:
+  - `https://wanderwise-q2pe.vercel.app/**`
+  - `http://localhost:3000/**`
+
+In **Authentication → Providers → Email**, keep Email enabled. You can turn **Confirm email**
+off while testing; leave it on for real users.
+
+In **Authentication → Email Templates**, rename any old app name to **WanderWise** in the
+confirmation, magic-link and reset-password emails.
+
+### 4. Add the values to Vercel
+
+Vercel → Project → Settings → Environment Variables:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`)
+- `GEMINI_API_KEY`, `TAVILY_API_KEY`, `GEMINI_MODEL`, `MOCK_AI=false`
+
+Then redeploy.
+
+> Supabase's built-in email sender has a low hourly limit. Before real users arrive, add a
+> custom SMTP provider (Resend, Postmark, SendGrid, Amazon SES, etc.) under
+> **Authentication → SMTP Settings**.
+
+### Auth flow
+
+| Route | Purpose |
+|---|---|
+| `/login` | Email/password sign in, plus “Email me a sign-in link instead” |
+| `/signup` | Email/password account creation with confirmation screen |
+| `/forgot-password` | Send a password recovery link |
+| `/reset-password` | Choose a new password after the recovery link is exchanged |
+| `/auth/callback` | Server-side Supabase code exchange; validates `next` before redirect |
+| `/trips` | Signed-in trip library; signed-out explanation page |
+
+- Sessions use cookie-based SSR via `@supabase/ssr`.
+- Next.js 16 uses `proxy.ts` (not `middleware.ts`); `lib/supabase/proxy.ts` refreshes the
+  session with `getClaims()`.
+- The navbar updates immediately through `onAuthStateChange`; logged-in users see an avatar
+  menu with their email, My Trips and Sign out.
+- `next` redirects only allow same-site paths starting with a single `/` (not `//` or `/\`).
+  The check lives in `lib/auth/validation.ts` and is unit-tested.
+- After sign-in, users land on the `next` page (default `/trips`).
+
+### Trips storage
+
+The UI only talks to [`lib/trips`](lib/trips):
+
+- **Signed in:** the `trips` table through the Supabase browser client. RLS prevents reading or
+  changing another account's rows.
+- **Guest:** a freshly generated plan is kept in **sessionStorage** for the current tab only, so
+  a refresh keeps it. New guest trips are **never written to localStorage**.
+- Clicking **Save to My Trips** as a guest opens a sign-in dialog. The pending plan is kept in
+  sessionStorage while signing in, then saved to the account automatically with the toast
+  “Trip saved to My Trips.”
+- Old guest trips from earlier versions remain in localStorage and are offered for import on
+  the first login (`wanderwise:trips` after the one-time `tripwise:` migration).
+- Edits and checklist changes are debounced by about one second and show Saving / Saved /
+  Not saved. Failed cloud saves keep the on-screen state.
+- `/trips` signed out explains the benefits and links to sign in or create an account. It does
+  not redirect.
+- `/trips` has loading skeletons, an empty state, optimistic rename/delete with rollback, a
+  delete confirmation dialog, duplicate, and cloud source labels.
+
+### RLS test
+
+1. Create two test accounts, **A** and **B**.
+2. Sign in as A and save a trip. Copy its `/plan/<uuid>` URL.
+3. In a second browser profile (or after signing out), sign in as B.
+4. Open A's URL. The cloud lookup returns no row and WanderWise shows **Trip not found**.
+5. In the browser console as B:
+
+```js
+const { data } = await supabase.from("trips").select("*").eq("id", "A_TRIP_ID");
+console.log(data); // []
+```
+
+The four policies in `supabase/schema.sql` make this work.
+
+---
+
+## Live hotel, transport and food details
+
+After a plan appears, the result page calls three separate endpoints in parallel:
+
+| Endpoint | What it finds |
+|---|---|
+| `POST /api/enrich/hotels` | 3 hotel options (Budget / Best value / Comfort) with stars, rating, price and review highlights |
+| `POST /api/enrich/transport` | Train, bus and flight options with names, times, fares and booking links |
+| `POST /api/enrich/food` | Real restaurants and street-food places per meal, plus a “local must-try” strip |
+
+Each endpoint:
+
+1. Builds focused Tavily queries and searches the priority domains first.
+2. Falls back to secondary domains, then a general search.
+3. Calls Tavily Extract when search snippets are too short.
+4. Gives only the retrieved text to Gemini with a strict JSON schema.
+5. Validates the output with zod. Invalid JSON is retried once, then the section falls back to
+   **NA**.
+6. Uses the existing per-IP rate limit and `export const maxDuration = 60`.
+
+Tavily results are cached for **30 minutes** (normalised query key). MakeMyTrip is the priority
+source for hotels, trains, buses and flights; see `lib/ai/sources.ts` to edit every domain list
+in one place. Hotel/transport/food names and prices are never invented — unknown values show
+**NA**, and every price block says when it was checked.
+
+**Vercel note:** the enrich routes declare `maxDuration = 60`. This fits Vercel Pro's 60-second
+function limit; on Hobby the plan is capped at 60 seconds too, but free-tier latency can still
+time out. If you deploy with a lower limit, reduce queries/results in `lib/ai/enrichment.ts`.
+
+**Tavily credits:** each plan can use up to roughly 6–10 searches (2 hotel + up to 6 transport +
+2 food) plus extracts. To lower usage, reduce `maxResults`, shorten the query lists in
+`lib/ai/enrichment.ts`, or raise the cache TTL.
+
+Booking buttons only use a URL returned by Tavily or a safe MakeMyTrip category page
+(`/hotels/`, `/railways/`, `/bus-tickets/`, `/flights/`). No affiliate IDs or fabricated deep
+links are used. WanderWise does not sell tickets.
+
+---
+
+## Theme: sunny travel poster (light only)
+
+> **Updated redesign.** The UI now uses the warm "loud, sunny travel poster" system:
+> paper `#FBF3E7`, ink `#17211F`, coral `#FF5A1F`, sun `#FFC43D`, lagoon `#0E5A55`,
+> sky `#CFE6FF`, with Anton / DM Sans / Caveat and GSAP + Lenis motion. See
+> [`docs/REDESIGN_NOTES.md`](docs/REDESIGN_NOTES.md) for the full system and verification.
+> The historical glass-theme notes below are kept for context.
+
+There is **one light theme only**. `color-scheme: light` is set on `:root`; there is no
+dark mode or theme toggle. All colors are controlled by CSS variables in `app/globals.css`
+and mapped to Tailwind in `tailwind.config.ts`.
+
+| Token | Value | Used for |
+|---|---|---|
+| `--paper` | `#FBF3E7` | Page background |
+| `--card` | `#FFFDF8` | Cards, forms |
+| `--ink` | `#17211F` | Text, outlines, dark sections |
+| `--muted` | `#55605C` | Secondary text |
+| `--coral` | `#FF5A1F` | Primary buttons and colour blocks |
+| `--ember` | `#B83A0B` | Coral-family text and links on light backgrounds |
+| `--lagoon` | `#0E5A55` | Deep section blocks |
+| `--sun` | `#FFC43D` | Stickers, highlights, selected states |
+| `--sky` | `#CFE6FF` | Soft blocks |
+| `--success` / `--warning` / `--danger` | `#1F6B3A` / `#7A4B00` / `#A81E1E` | Status text, always paired with icons/labels |
+
+The hero, postcard, stamps, signpost and supporting art are original inline SVGs in
+`components/illustrations/`. Map tiles stay full colour; pins are sun and the route line is
+ember. The budget chart uses coral, sun, lagoon and sky. There is no glass blur or gradient
+text in the current system.
+
+---
+
+## Routes
+
+| Route | Purpose |
+|---|---|
+| `/` | Home: hero, feature strip, how it works and call to action (no form) |
+| `/planner` | Planner form with the three mode tabs and Simple/Advanced control |
+| `/discover` | Three destination recommendations |
+| `/plan/[id]` | Full plan; cloud UUID or guest session id |
+| `/trips` | My Trips (explanation when signed out) |
+| `/login`, `/signup` | Separate sign-in and create-account pages |
+| `/forgot-password`, `/reset-password` | Password recovery |
+| `/auth/callback` | Supabase email-link code exchange |
+| `/explore`, `/safety`, `/about` | Supporting pages |
+| `POST /api/discover`, `/api/plan`, `/api/whatif`, `/api/safety` | AI routes (server-only) |
+| `POST /api/enrich/hotels`, `/api/enrich/transport`, `/api/enrich/food` | Tavily enrichment |
+
+---
+
+## Project structure
+
+```
+app/
+  api/                     server-only AI and enrichment route handlers
+  auth/callback/           Supabase code exchange
+  login, signup, forgot-password, reset-password
+  planner/                 dedicated planner page
+  plan/[id]/               result page
+  trips/                   My Trips client
+components/
+  auth/                    AuthProvider, sign-in, sign-up, importer
+  home, layout, planner, plan, discover, trips, ui
+lib/
+  ai/                      Gemini + Tavily orchestration, prompts, enrichment, sources
+  search/                  Tavily REST client (search + extract)
+  supabase/                browser, server and proxy clients
+  trips/                   guest/session and cloud storage module
+  schemas/, mock/, client/
+supabase/schema.sql        database, RLS policies and trigger
+docs/AUDIT.md              starting audit and final status
+docs/DECISIONS.md          decisions and trade-offs
+docs/AI_NOTES.md           how Gemini and Tavily work together
+design/DESIGN_NOTES.md     historical glass-theme notes (superseded)
+docs/REDESIGN_NOTES.md     current sunny-poster design and verification
+components/motion/         Lenis + GSAP motion primitives
+components/illustrations/  original inline SVG artwork
+proxy.ts                   Next.js 16 session refresh
+```
+
+---
+
+## Privacy and security
+
+- The browser only uses the Supabase URL and anon/publishable key. No service role key exists
+  in this repository.
+- RLS on `public.trips` allows each signed-in user to select, insert, update and delete only
+  their own rows.
+- `.env.local` is gitignored. Gemini and Tavily keys are read only by server route handlers.
+- Guest plans are kept in sessionStorage for the current tab, not in persistent localStorage.
+  Cloud trips are removed from localStorage after a successful cloud save, which matters on
+  shared computers.
+- Free text is capped and treated as data in prompts; Tavily notes are treated as untrusted
+  data too.
+- Booking links are search/partner links only. WanderWise never books or takes payments.
+- Model-generated source URLs are replaced by Tavily's sanitized sources.
+- The in-memory AI rate limit is 10 requests/minute/IP. Use Redis/Upstash for multi-instance
+  deployments.
+
+---
+
+## Manual steps checklist
+
+- [ ] Create a Supabase project and run `supabase/schema.sql`.
+- [ ] Copy the project URL and anon/publishable key into `.env.local`.
+- [ ] Supabase → Authentication → URL Configuration:
+      Site URL `https://wanderwise-q2pe.vercel.app`; redirect URLs
+      `https://wanderwise-q2pe.vercel.app/**` and `http://localhost:3000/**`.
+- [ ] Supabase → Authentication → Providers → Email: confirm Email is enabled.
+- [ ] Supabase → Authentication → Email Templates: rename the old app name to WanderWise.
+- [ ] Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel, confirm
+      `GEMINI_API_KEY` and `TAVILY_API_KEY`, then redeploy.
+- [ ] Add a custom SMTP provider before real users arrive.
+- [ ] Watch Tavily credit usage; reduce queries/results or raise the cache TTL if needed.
+- [ ] Test: sign up and confirm email, sign in, generate a plan as a guest and try Save, sign in
+      and see it saved, open My Trips signed out and signed in, and load hotel/transport/food
+      with and without a Tavily key.
+- [ ] Test RLS with two accounts (see above).

@@ -1,0 +1,11 @@
+export { AutoRickshaw } from "./AutoRickshaw";
+export { Backpacker } from "./Backpacker";
+export { Compass } from "./Compass";
+export { Mountains } from "./Mountains";
+export { Plane } from "./Plane";
+export { Sea } from "./Sea";
+export { Signpost } from "./Signpost";
+export { Stamp } from "./Stamp";
+export { Suitcase } from "./Suitcase";
+export { Sun } from "./Sun";
+export { Train } from "./Train";

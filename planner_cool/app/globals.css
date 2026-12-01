@@ -1,0 +1,754 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * WanderWise design tokens — "A loud, sunny travel poster that moves".
+ * One light theme. Hex tokens are the source of truth; the -rgb channels exist
+ * so Tailwind can apply opacity modifiers.
+ */
+:root {
+  color-scheme: light;
+
+  --paper: #fbf3e7;
+  --card: #fffdf8;
+  --ink: #17211f;
+  --muted: #55605c;
+  --coral: #ff5a1f;
+  --coral-light: #ff7b4b;
+  --ember: #b83a0b;
+  --lagoon: #0e5a55;
+  --sun: #ffc43d;
+  --sky: #cfe6ff;
+  --success: #1f6b3a;
+  --warning: #7a4b00;
+  --danger: #a81e1e;
+
+  --paper-rgb: 251 243 231;
+  --card-rgb: 255 253 248;
+  --ink-rgb: 23 33 31;
+  --muted-rgb: 85 96 92;
+  --coral-rgb: 255 90 31;
+  --coral-light-rgb: 255 123 75;
+  --ember-rgb: 184 58 11;
+  --lagoon-rgb: 14 90 85;
+  --sun-rgb: 255 196 61;
+  --sky-rgb: 207 230 255;
+  --success-rgb: 31 107 58;
+  --success-soft-rgb: 228 243 233;
+  --warning-rgb: 122 75 0;
+  --warning-soft-rgb: 255 243 214;
+  --danger-rgb: 168 30 30;
+  --danger-soft-rgb: 255 228 228;
+
+  --border: #d9c9b2;
+  --border-rgb: 217 201 178;
+  --accent-soft: #ffe9d2;
+  --accent-soft-rgb: 255 233 210;
+
+  /* Fluid display scale from the brief. */
+  --fs-mega: clamp(4rem, 15vw, 15rem);
+  --fs-h1: clamp(3rem, 9vw, 8.5rem);
+  --fs-h2: clamp(2.5rem, 6.5vw, 6rem);
+  --fs-h3: clamp(1.5rem, 2.6vw, 2.5rem);
+
+  /* Motion tokens shared with lib/motion.ts. */
+  --ease-out: cubic-bezier(0.19, 1, 0.22, 1);
+  --duration-hover: 250ms;
+  --duration-ui: 300ms;
+  --duration-reveal: 900ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: auto;
+  overflow-x: clip;
+  background: var(--paper);
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+body {
+  min-height: 100svh;
+  overflow-x: clip;
+  color: var(--ink);
+  background-color: var(--paper);
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* One small inline noise tile gives the whole page a printed-paper feel. */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0.045;
+  mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+}
+
+h1,
+h2,
+h3,
+h4 {
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+
+p,
+li {
+  overflow-wrap: break-word;
+}
+
+::selection {
+  background: var(--sun);
+  color: var(--ink);
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: var(--paper);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--ink);
+  border: 3px solid var(--paper);
+  border-radius: 9999px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ember);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.on-dark :focus-visible,
+[data-dark] :focus-visible {
+  outline-color: var(--sun);
+}
+
+/* Tailwind's `text-primary` maps to coral, which is not readable on paper.
+   Keep backgrounds coral; route text-primary to the darker ember. */
+.text-primary {
+  color: var(--ember);
+}
+.hover\:text-primary:hover {
+  color: var(--ember);
+}
+.group:hover .group-hover\:text-primary {
+  color: var(--ember);
+}
+
+@layer components {
+  .display {
+    font-family: var(--font-anton), Impact, Haettenschweiler, sans-serif;
+    text-transform: uppercase;
+    line-height: 0.9;
+    letter-spacing: -0.01em;
+    font-weight: 400;
+  }
+
+  .display-mega {
+    font-size: var(--fs-mega);
+  }
+  .display-h1 {
+    font-size: var(--fs-h1);
+  }
+  .display-h2 {
+    font-size: var(--fs-h2);
+  }
+  .display-h3 {
+    font-size: var(--fs-h3);
+  }
+
+  /* Cards: hard offset shadows, thick ink outlines, no blur. */
+  .glass {
+    @apply rounded-[28px] border-2 border-ink bg-card;
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .glass-soft {
+    @apply rounded-[24px] border-2 border-ink bg-card;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .glass-hover {
+    @apply transition duration-hover ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-1 hover:shadow-hard-lg;
+  }
+
+  .glass-input {
+    @apply h-11 w-full rounded-[14px] border-2 border-ink bg-card px-3.5 text-sm text-ink outline-none transition placeholder:text-muted/70;
+    box-shadow: 2px 2px 0 rgb(var(--ink-rgb) / 0.9);
+  }
+  .glass-input:focus {
+    outline: 3px solid var(--ember);
+    outline-offset: 2px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .glass-input:disabled {
+    @apply opacity-60;
+  }
+
+  .field-label {
+    @apply mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.1em] text-ink;
+  }
+
+  .field-hint {
+    @apply mt-1 text-[11px] leading-relaxed text-muted;
+  }
+
+  .eyebrow {
+    @apply text-xs font-bold uppercase tracking-[0.16em];
+    color: var(--ember);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border-2 border-ink px-6 py-3 text-sm font-bold text-ink transition duration-hover ease-[cubic-bezier(0.22,1,0.36,1)] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:pointer-events-none disabled:border-muted/40 disabled:bg-[#e8dfd1] disabled:text-muted disabled:shadow-none;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+
+  .btn-primary {
+    background: var(--coral);
+  }
+  .btn-primary:hover {
+    background: var(--coral-light);
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .btn-secondary {
+    background: var(--card);
+  }
+  .btn-secondary:hover {
+    background: var(--paper);
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+
+  .chip {
+    @apply inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-2 border-ink bg-card px-3 py-1.5 text-xs font-semibold text-ink transition duration-hover ease-[cubic-bezier(0.22,1,0.36,1)] hover:-translate-y-0.5 disabled:pointer-events-none disabled:opacity-50;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .chip:hover {
+    background: var(--paper);
+  }
+
+  .chip-active,
+  .chip[aria-pressed="true"] {
+    background: var(--sun);
+    color: var(--ink);
+    animation: stamp 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .section-title {
+    @apply text-lg font-extrabold tracking-tight text-ink sm:text-xl;
+  }
+
+  .muted {
+    @apply text-muted;
+  }
+
+  .link-accent {
+    @apply font-semibold underline-offset-4 transition hover:underline;
+    color: var(--ember);
+  }
+
+  .status-success {
+    @apply border-2 border-success/30 bg-success-soft text-success;
+  }
+  .status-warning {
+    @apply border-2 border-warning/30 bg-warning-soft text-warning;
+  }
+  .status-danger {
+    @apply border-2 border-danger/30 bg-danger-soft text-danger;
+  }
+
+  .sticker {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    max-width: 100%;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: var(--sun);
+    color: var(--ink);
+    padding: 0.35rem 0.8rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.02em;
+    box-shadow: 3px 3px 0 var(--ink);
+    transform: rotate(var(--sticker-rotate, -4deg));
+    white-space: nowrap;
+  }
+
+  .sticker-coral {
+    background: var(--coral);
+  }
+  .sticker-paper {
+    background: var(--card);
+  }
+  .sticker-sky {
+    background: var(--sky);
+  }
+  .sticker-ink {
+    background: var(--ink);
+    color: var(--paper);
+    border-color: var(--ink);
+  }
+
+  .section-shell {
+    @apply mx-auto w-full max-w-[1240px] px-4 sm:px-6;
+  }
+
+  .boarding-card {
+    @apply relative overflow-hidden p-0;
+  }
+  .boarding-head {
+    position: relative;
+    background: var(--strip, var(--sun));
+    border-bottom: 2px dashed rgb(var(--ink-rgb) / 0.4);
+  }
+  .boarding-head::after {
+    counter-increment: boarding;
+    content: counter(boarding, decimal-leading-zero);
+    position: absolute;
+    right: 14px;
+    top: 8px;
+    font-family: var(--font-anton), Impact, sans-serif;
+    font-size: 30px;
+    line-height: 1;
+    color: var(--ink);
+    opacity: 0.28;
+    pointer-events: none;
+  }
+
+  .planner-grid {
+    counter-reset: boarding;
+  }
+  .planner-grid > section:nth-of-type(1) {
+    --strip: var(--sun);
+  }
+  .planner-grid > section:nth-of-type(2) {
+    --strip: var(--sky);
+  }
+  .planner-grid > section:nth-of-type(3) {
+    --strip: #ffd0bd;
+  }
+  .planner-grid > section:nth-of-type(4) {
+    --strip: #d7edd7;
+  }
+  .planner-grid > section:nth-of-type(5) {
+    --strip: #ffe7a8;
+  }
+  .planner-grid > section:nth-of-type(6) {
+    --strip: #e3dcf9;
+  }
+
+  .luggage-tag {
+    position: relative;
+  }
+  .luggage-tag::before {
+    content: "";
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    width: 12px;
+    height: 12px;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: var(--paper);
+    box-shadow: inset 0 0 0 2px var(--card);
+    pointer-events: none;
+  }
+
+  .grain-none {
+    background-image: none;
+  }
+
+  .aurora-blob {
+    @apply pointer-events-none absolute rounded-full opacity-20 blur-3xl;
+  }
+
+  .shimmer {
+    background-image: linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0) 0%,
+      rgba(255, 255, 255, 0.7) 50%,
+      rgba(255, 255, 255, 0) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
+  }
+}
+
+@layer utilities {
+  .tilt-hover {
+    transition:
+      transform 250ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 250ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tilt-hover:hover {
+      transform: rotate(-2deg) translateY(-4px);
+      box-shadow: 10px 10px 0 var(--ink);
+    }
+  }
+
+  .text-stroke {
+    -webkit-text-stroke: 2px var(--ink);
+    color: transparent;
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .min-h-svh {
+    min-height: 100svh;
+  }
+  .min-h-dvh {
+    min-height: 100dvh;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Controls                                                            */
+/* ------------------------------------------------------------------ */
+
+.no-spinner::-webkit-outer-spin-button,
+.no-spinner::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  margin: 0;
+}
+.no-spinner {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 9999px;
+  background:
+    linear-gradient(to right, var(--coral) var(--range-progress, 0%), var(--card) var(--range-progress, 0%));
+  cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--sun);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--sun);
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+input[type="checkbox"] {
+  accent-color: var(--coral);
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+select.glass-input {
+  background-image: none;
+}
+
+.leaflet-tile-pane {
+  filter: saturate(0.9) contrast(1.02);
+}
+.leaflet-container {
+  background: var(--sky);
+  font-family: var(--font-dm-sans), system-ui, sans-serif;
+}
+.leaflet-control-attribution {
+  background: rgb(255 253 248 / 0.9) !important;
+  color: var(--ink) !important;
+  border-radius: 8px;
+}
+.leaflet-control-attribution a {
+  color: var(--ember) !important;
+}
+
+/* Motion primitives ------------------------------------------------ */
+
+.split-line,
+.split-word {
+  will-change: transform;
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+
+/* Short laptop screens: keep both hero CTAs visible without scrolling. */
+@media (min-width: 1024px) and (max-height: 760px) {
+  .hero-section {
+    padding-top: 1.25rem;
+    padding-bottom: 2.5rem;
+  }
+  .hero-title {
+    font-size: clamp(3rem, 7.6vw, 5.6rem) !important;
+  }
+  .hero-copy {
+    margin-top: 1rem;
+    font-size: 0.95rem;
+  }
+  .hero-actions {
+    margin-top: 1rem;
+  }
+}
+
+/* Intro loader: compositor-friendly CSS only. */
+.intro-overlay {
+  animation: intro-lift 0.3s 0.75s cubic-bezier(0.86, 0, 0.07, 1) forwards;
+}
+.intro-letter {
+  transform: translateY(115%);
+  animation: intro-letter 0.35s cubic-bezier(0.19, 1, 0.22, 1) forwards;
+}
+.intro-route {
+  stroke-dasharray: 260;
+  stroke-dashoffset: 260;
+  animation: intro-draw 0.4s 0.05s ease-in-out forwards;
+}
+.intro-plane {
+  opacity: 0;
+  transform: translate(-30px, 18px) rotate(-12deg);
+  animation: intro-plane 0.4s 0.05s ease-in-out forwards;
+}
+@keyframes intro-letter {
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes intro-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes intro-plane {
+  to {
+    opacity: 1;
+    transform: translate(150px, -26px) rotate(0deg);
+  }
+}
+@keyframes intro-lift {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+/* Mobile Generate bar. Hide while a field is focused so it never sits over
+   the on-screen keyboard. */
+.planner-sticky {
+  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+body:has(input:focus) .planner-sticky,
+body:has(textarea:focus) .planner-sticky,
+body:has(select:focus) .planner-sticky {
+  transform: translateY(140%);
+}
+
+/* Sticky feature stack: only tall desktops with motion enabled. */
+@media (min-width: 1024px) and (min-height: 760px) and (prefers-reduced-motion: no-preference) {
+  .stack-card {
+    position: sticky;
+    top: 6rem;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion: everything is shown in its final state.             */
+/* ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .marquee-track {
+    transform: none !important;
+  }
+
+  [data-parallax],
+  [data-stack-card],
+  [data-reveal] {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  /* Pins are disabled, so the steps must become a normal vertical timeline. */
+  .horizontal-steps-track {
+    flex-direction: column !important;
+    width: auto !important;
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+    padding-bottom: 1rem !important;
+  }
+  .horizontal-steps-panel {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 240px !important;
+  }
+
+  .scroll-progress,
+  .steps-route,
+  .steps-train {
+    display: none !important;
+  }
+
+  .aurora-blob {
+    animation: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Print: plans only. Clean, expanded, no decoration.                  */
+/* ------------------------------------------------------------------ */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+    font-size: 12px;
+  }
+
+  body::after {
+    display: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    filter: none !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .glass,
+  .glass-soft,
+  .boarding-card,
+  .glass-input {
+    background: #fff !important;
+    border: 1px solid #000 !important;
+    border-radius: 0 !important;
+    backdrop-filter: none !important;
+  }
+
+  main,
+  main * {
+    color: #000 !important;
+    background-color: transparent !important;
+  }
+
+  main .glass,
+  main .glass-soft {
+    background-color: #fff !important;
+  }
+
+  .sticker,
+  [data-decorative] {
+    display: none !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-dm-sans), system-ui, sans-serif !important;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
+  }
+
+  details > *:not(summary) {
+    display: block !important;
+  }
+
+  .print-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a[href]::after {
+    content: "";
+  }
+
+  a {
+    color: #000 !important;
+    text-decoration: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+}
