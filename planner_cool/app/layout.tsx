@@ -9,7 +9,6 @@ import { Navbar } from "@/components/layout/Navbar";
 import { CursorLabel } from "@/components/motion/CursorLabel";
 import { IntroLoader } from "@/components/motion/IntroLoader";
 import { PageTransition } from "@/components/motion/PageTransition";
-import { ScrollProgress } from "@/components/motion/ScrollProgress";
 import { SmoothScroll } from "@/components/motion/SmoothScroll";
 import { APP_NAME } from "@/lib/appName";
 
@@ -66,7 +65,6 @@ export default function RootLayout({
           <SmoothScroll>
             <IntroLoader />
             <PageTransition />
-            <ScrollProgress />
             <CursorLabel />
             <Navbar />
             <LocalTripsImporter />

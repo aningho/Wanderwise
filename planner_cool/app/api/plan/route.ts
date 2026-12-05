@@ -6,6 +6,8 @@ import { apiErrorResponse, applyRateLimit, NO_STORE, readJsonBody, validationErr
 import { generateStructured, isMockMode } from "@/lib/ai/gemini";
 import { ITINERARY_PROMPT } from "@/lib/ai/prompts/itinerary";
 import { researchForPlan } from "@/lib/ai/research";
+import { describeTargets, getTripTargets } from "@/lib/ai/trip-targets";
+import { gapInstructions, repairTripContent, validateTripCounts } from "@/lib/ai/trip-validation";
 import { generateMockPlan } from "@/lib/mock/plan";
 import { normalizePlanContent } from "@/lib/planNormalize";
 import { tripPlanContentSchema, tripPlanSchema, type TripPlan } from "@/lib/schemas/plan";
@@ -13,6 +15,13 @@ import { planRequestSchema } from "@/lib/schemas/tripRequest";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
+
+const REPAIR_PROMPT = `You are WanderWise, fixing a finished day-by-day plan.
+You receive the current JSON plan, the trip targets and a list of exact gaps.
+Add or replace only what is needed to close the gaps. Keep every existing real place.
+Never invent a restaurant or hotel name: when real places are not in the research, use a
+"local dish stop" (dish plus a real area or market, no invented business name).
+Return the whole corrected plan JSON in the same schema. No markdown, no commentary.`;
 
 export async function POST(request: Request) {
   const limited = applyRateLimit(request);
@@ -29,6 +38,10 @@ export async function POST(request: Request) {
     budgetStyle: parsed.data.budgetStyle ?? parsed.data.request.budgetStyle,
   };
   const destination = parsed.data.destination;
+
+  // One set of counts for the prompt, the validation and the repair call.
+  const targets = getTripTargets(tripRequest);
+  const targetText = describeTargets(targets);
 
   if (isMockMode()) {
     const plan = tripPlanSchema.parse(
@@ -48,12 +61,26 @@ export async function POST(request: Request) {
       payload: {
         request: tripRequest,
         chosenDestination: destination ?? null,
+        tripTargets: targetText,
+        targets: {
+          days: targets.days,
+          pace: targets.pace,
+          ageRule: targets.ageRule,
+          foodPerFullDay: targets.food.perFullDay,
+          foodMinimumPerDay: targets.food.minimumPerDay,
+          sightsPerDay: targets.sights.perDay,
+          sightsArrivalDeparture: targets.sights.arrivalDeparture,
+          sunriseAllowed: targets.sunrise.allowed,
+          sunriseMax: targets.sunrise.maxCount,
+          lateNightAllowed: targets.lateNight.allowed,
+          lateNightMax: targets.lateNight.maxCount,
+        },
       },
       research,
       maxOutputTokens: 9000,
     });
 
-    const content = normalizePlanContent({
+    const normalized = normalizePlanContent({
       ...ai.data,
       sources: ai.sources,
       safety: {
@@ -62,6 +89,41 @@ export async function POST(request: Request) {
         sources: ai.sources,
       },
     });
+
+    // Check the counts, make at most ONE repair call, then fill any remaining
+    // gap deterministically. The plan never leaves with an empty food slot or
+    // an empty day.
+    const repaired = await repairTripContent({
+      content: normalized,
+      targets,
+      repair: async (gaps, content) => {
+        try {
+          const fix = await generateStructured({
+            schema: tripPlanContentSchema,
+            systemPrompt: REPAIR_PROMPT,
+            payload: {
+              tripTargets: targetText,
+              gaps,
+              plan: content,
+            },
+            research,
+            maxOutputTokens: 9000,
+          });
+          return fix.data;
+        } catch {
+          return null;
+        }
+      },
+    });
+
+    const content = normalizePlanContent(repaired.content);
+
+    if (process.env.NODE_ENV !== "production") {
+      const report = validateTripCounts(content, targets);
+      console.info(
+        `[WanderWise plan] food=${report.totalFood}/${report.foodTarget} sights=${report.totalSights} gaps=${gapInstructions(report).length} repaired=${repaired.repairedByModel}`,
+      );
+    }
 
     const plan: TripPlan = tripPlanSchema.parse({
       ...content,

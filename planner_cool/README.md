@@ -42,6 +42,13 @@ NEXT_PUBLIC_APP_NAME=WanderWise
 
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
+
+# Optional: MakeMyTrip browser provider (off by default)
+ENABLE_MMT_BROWSER=false
+MMT_BROWSER_TIMEOUT_MS=25000
+MMT_CACHE_HOURS=6
+MMT_DAILY_LIMIT=50
+CHROME_PATH=
 ```
 
 `GEMINI_API_KEY` and `TAVILY_API_KEY` are server-only. The two Supabase values are public by
@@ -84,9 +91,9 @@ trigger.
 
 In Supabase → **Authentication → URL Configuration**:
 
-- **Site URL**: `https://wanderwise-q2pe.vercel.app`
+- **Site URL**: `https://plannercool.vercel.app`
 - **Redirect URLs**:
-  - `https://wanderwise-q2pe.vercel.app/**`
+  - `https://plannercool.vercel.app/**`
   - `http://localhost:3000/**`
 
 In **Authentication → Providers → Email**, keep Email enabled. You can turn **Confirm email**
@@ -203,6 +210,73 @@ Booking buttons only use a URL returned by Tavily or a safe MakeMyTrip category 
 (`/hotels/`, `/railways/`, `/bus-tickets/`, `/flights/`). No affiliate IDs or fabricated deep
 links are used. WanderWise does not sell tickets.
 
+### MakeMyTrip hotel links and prices
+
+Hotel cards link straight to MakeMyTrip. The always-on part uses only pure functions and the
+existing Tavily research, so it works on Vercel with no extra services:
+
+- Each hotel card shows a per-night price and a stay total. MakeMyTrip quotes the room price
+  **before taxes**; when the source shows taxes and fees they are listed, otherwise the total
+  says "before taxes".
+- The button is **Book on MakeMyTrip** when a real hotel page or hotel id was found, and
+  **Search on MakeMyTrip** otherwise. Every link is checked to be an `https` URL on
+  `makemytrip.com` before it is shown.
+- City codes are **never guessed**. Only codes seen in real MakeMyTrip URLs are used, plus
+  codes learned from a URL that Tavily returns for that city. An unknown city falls back to the
+  plain hotels page. The seeded codes are Goa `CTGOI`, Dubai `CTDUB`, Shimla `CTSLV` and
+  Sonmarg `CTXSQ`; add more in `lib/hotels/mmt-city-codes.ts`.
+- Unknown prices stay **NA**. `found`, `estimate` and `na` labels, the source name and the
+  "checked on" date are kept exactly as before.
+
+### Optional: MakeMyTrip browser provider (OFF by default)
+
+The app can also read the MakeMyTrip listing page with a real browser. **This is off by
+default**, may be blocked by MakeMyTrip, and is not reliable on Vercel (serverless is a poor
+place to run Chromium). The app builds and runs normally without it.
+
+```env
+# .env.local — all optional
+ENABLE_MMT_BROWSER=true
+MMT_BROWSER_TIMEOUT_MS=25000
+MMT_CACHE_HOURS=6
+MMT_DAILY_LIMIT=50
+CHROME_PATH=
+```
+
+To try it locally:
+
+```bash
+npm install --no-save playwright-core
+npx playwright install chromium            # downloads a local Chromium
+# or point at a browser you already have:
+# CHROME_PATH=C:\Program Files\Google\Chrome\Application\chrome.exe
+```
+
+Then set `ENABLE_MMT_BROWSER=true` and watch the server logs for
+`[WanderWise MMT]` lines. The provider:
+
+- makes **at most one** browser search per request and caches the city result for
+  `MMT_CACHE_HOURS`;
+- has a small daily cap (`MMT_DAILY_LIMIT`);
+- stops immediately on a captcha, an access-denied page, a 403/429 or no cards, and falls back
+  to the search-based data;
+- discards a whole result set when more than half of the hotels clearly belong to another town
+  (that is what a wrong city code looks like);
+- does **not** use stealth plugins, proxies, captcha solving or user-agent spoofing.
+
+Selectors live in `lib/hotels/mmt-selectors.ts`. They are unverified starting points from the
+owner's script; MakeMyTrip changes class names often, so update that one file if the scraper
+stops finding cards. See [`docs/CR5_NOTES.md`](docs/CR5_NOTES.md) for what was verified.
+
+### Food and place counts
+
+`lib/ai/trip-targets.ts` decides how much a plan should contain: 4 food stops per full day
+(2 days = 8, 3 days = 12), 2–3 / 3–4 / 4–5 places per day for Relaxed / Balanced / Packed, at
+most one sunrise slot per three days, and nightlife only for adults who asked for it. The
+targets go into the plan prompt and the food search. `lib/ai/trip-validation.ts` checks the
+result, makes one repair call, then fills any remaining gap with a clearly-labelled local dish
+or local place entry. Details and assumptions are in [`docs/CR5_NOTES.md`](docs/CR5_NOTES.md).
+
 ---
 
 ## Theme: sunny travel poster (light only)
@@ -311,8 +385,8 @@ proxy.ts                   Next.js 16 session refresh
 - [ ] Create a Supabase project and run `supabase/schema.sql`.
 - [ ] Copy the project URL and anon/publishable key into `.env.local`.
 - [ ] Supabase → Authentication → URL Configuration:
-      Site URL `https://wanderwise-q2pe.vercel.app`; redirect URLs
-      `https://wanderwise-q2pe.vercel.app/**` and `http://localhost:3000/**`.
+      Site URL `https://plannercool.vercel.app`; redirect URLs
+      `https://plannercool.vercel.app/**` and `http://localhost:3000/**`.
 - [ ] Supabase → Authentication → Providers → Email: confirm Email is enabled.
 - [ ] Supabase → Authentication → Email Templates: rename the old app name to WanderWise.
 - [ ] Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in Vercel, confirm

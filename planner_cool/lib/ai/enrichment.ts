@@ -127,16 +127,20 @@ export function queriesForHotels(input: EnrichmentRequest): string[] {
   const styles = input.accommodation?.filter((style) => style !== "Any").join(" ") ?? "";
   return [
     `best ${styles} hotels ${destination(input)} ${perNightBudget(input)} ${monthYear(input)}`,
-    `hotels near ${destination(input)} reviews rating price per night`,
+    `makemytrip hotels ${destination(input)} price per night reviews rating ${monthYear(input)}`,
+    `makemytrip ${destination(input)} hotel tariffs taxes and fees star rating`,
   ].filter((query) => query.replace(/\s+/g, " ").trim().length > 0);
 }
 
 export async function researchForHotels(input: EnrichmentRequest): Promise<ResearchResult> {
-  const [first, second] = queriesForHotels(input);
+  const [first, second, third] = queriesForHotels(input);
   const groups = await Promise.all([
     researchWithFallback(first, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback),
     second
-      ? researchWithFallback(second, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 3)
+      ? researchWithFallback(second, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 4)
+      : Promise.resolve(null),
+    third
+      ? researchWithFallback(third, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 3)
       : Promise.resolve(null),
   ]);
   return mergeResearch(groups.filter((group): group is ResearchResult => group !== null));
@@ -204,17 +208,34 @@ export function queriesForFood(input: EnrichmentRequest): string[] {
   const restrictions = [input.dietaryRestriction, input.allergies]
     .filter(Boolean)
     .join(" ");
+  const city = destination(input);
+  const wantsMany = (input.tripTargets?.foodCandidateTarget ?? 0) >= 12;
   return [
-    `best ${food} restaurants ${destination(input)} price for two ${restrictions}`.replace(/\s+/g, " ").trim(),
-    `street food ${destination(input)} famous dishes price ${monthYear(input)}`,
-  ];
+    `best ${food} restaurants ${city} price for two ${restrictions}`.replace(/\s+/g, " ").trim(),
+    `street food ${city} famous dishes price ${monthYear(input)}`,
+    // Longer trips need more candidates, so add the meal-specific searches.
+    wantsMany ? `breakfast cafes sweet shops ${city} local dishes` : "",
+    wantsMany ? `best dinner restaurants ${city} local thali ${restrictions}` : "",
+  ]
+    .map((query) => query.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
 }
 
 export async function researchForFood(input: EnrichmentRequest): Promise<ResearchResult> {
-  const [restaurants, streetFood] = queriesForFood(input);
+  const [restaurants, streetFood, breakfast, dinner] = queriesForFood(input);
+  // Ask for more results on longer trips so ~30% extra candidates exist.
+  const maxResults = (input.tripTargets?.foodCandidateTarget ?? 0) >= 12 ? 6 : 4;
   const groups = await Promise.all([
-    researchWithFallback(restaurants, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback),
-    researchWithFallback(streetFood, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 3),
+    researchWithFallback(restaurants, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, maxResults),
+    researchWithFallback(streetFood, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, maxResults),
+    breakfast
+      ? researchWithFallback(breakfast, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4)
+      : Promise.resolve(null),
+    dinner
+      ? researchWithFallback(dinner, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4)
+      : Promise.resolve(null),
   ]);
-  return mergeResearch(groups);
+  return mergeResearch(
+    groups.filter((group): group is ResearchResult => group !== null),
+  );
 }

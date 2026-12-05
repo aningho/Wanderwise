@@ -206,6 +206,40 @@ These are the choices I made where the brief left room. Change any of them freel
 - **No passport number, exact DOB, sex or marital status fields** exist anywhere; the
   documents card explicitly says so.
 
+## Change request #5 (hotels, trips, motion, trip length)
+
+Full detail is in [`CR5_NOTES.md`](CR5_NOTES.md). The decisions worth knowing:
+
+- **MakeMyTrip city codes are only used when they are verified.** The owner's script used
+  `CTGOA` for Goa; the real code is `CTGOI`. A wrong code silently shows another town, so an
+  unknown city gets the plain `https://www.makemytrip.com/hotels/` page instead of a guessed
+  code. Codes can also be learned, but only from a Tavily URL that actually mentions that city.
+- **All MMT links are built by one pure module** (`lib/hotels/mmt-links.ts`) and must pass
+  `isSafeMmtUrl` (https + `makemytrip.com`). No anti-bot behaviour of any kind is implemented.
+- **The browser provider is optional and off**. It is imported with a runtime `import()` so a
+  build never needs `playwright-core` or `@sparticuz/chromium`. It gives up on the first
+  captcha/403/429 and never retries in a loop.
+- **Taxes are not hardcoded.** MMT prices are per night before tax. When taxes are not shown,
+  the total is labelled "before taxes". Any future tax estimate must live in one constant
+  (`HOTEL_TAX_ESTIMATE_RATE` in `lib/hotels/get-hotels.ts`) and be labelled `estimate`.
+- **My Trips delete:** the flicker came from GSAP Flip's `absolute: true`, which collapsed the
+  grid from 364px to 24px for the whole animation (measured in a browser). It is removed, and
+  the skeleton/empty-state/signed-out screens are now gated behind a `loaded` flag so an
+  optimistic delete cannot flash them.
+- **The scroll-linked plane is removed** (`components/motion/ScrollProgress.tsx`). The
+  intro-loader plane, the How-it-works train route, the navbar icon and all static plane
+  illustrations are kept.
+- **Trip length targets live in code** (`lib/ai/trip-targets.ts`) so the prompt, the food search
+  and the validator cannot disagree. "Full day" means a day that is neither arrival nor
+  departure; a one-day trip is a full day. Arrival and departure days keep the meal slots that
+  fit travel times, with a hard floor of two food stops.
+- **The repair is one model call, then deterministic.** If the model cannot close the gaps, the
+  app adds a "local dish stop" (dish + real area, no invented business) and a clearly labelled
+  local place, so a plan never ships with an empty food slot or an empty day.
+- **Nightlife detection reads the place name, not the tip**, so a warning such as "avoid the
+  bar crowd" cannot turn a family stop into a bar. Kids always beat seniors when both are in
+  the group.
+
 ## Things to review before “production”
 
 1. Add the Gemini and Tavily keys, run 3–5 real plans, and check latency, source quality and

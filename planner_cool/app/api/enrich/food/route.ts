@@ -81,15 +81,50 @@ export async function POST(request: Request) {
       };
     };
 
+    // Part 4: never let a day go out with an empty food slot. A missing slot
+    // becomes a "local dish stop" that names a real local dish and area, not a
+    // made-up business, and is priced as an estimate.
+    const mustTryForFallback = ai.data.mustTry
+      .map((dish) => dish.trim())
+      .filter(Boolean);
+    const dishFor = (index: number) =>
+      mustTryForFallback[index % Math.max(1, mustTryForFallback.length)] ??
+      "a local breakfast or thali";
+    const localDishPlace = (index: number) => {
+      const labels = ["breakfast", "lunch", "dinner", "snacks"] as const;
+      const label = labels[index % labels.length];
+      return {
+        name: `Try ${dishFor(index)} around ${parsed.data.destination}`,
+        type: "street food" as const,
+        area: parsed.data.destination,
+        cuisine: "local",
+        vegFriendly: "unknown" as const,
+        famousFor: [`Local dish stop for ${label}`, "Ask locals for a favourite stall"],
+        // No price is invented for a dish stop; "NA" is the honest label.
+        typicalPrice: null,
+        priceUnit: null,
+        priceStatus: "na" as const,
+        rating: null,
+        mapsLink: mapsSearch(
+          `local food ${parsed.data.destination}`,
+          null,
+          parsed.data.destination,
+        ),
+        sourceName: null,
+        sourceUrl: null,
+        checkedAt: todayISO(),
+      };
+    };
+
     const result: FoodResult = {
       mustTry: ai.data.mustTry.slice(0, 5),
-      days: ai.data.days.map((day) => ({
-        day: day.day,
-        breakfast: cleanPlace(day.breakfast),
-        lunch: cleanPlace(day.lunch),
-        dinner: cleanPlace(day.dinner),
-        snacks: cleanPlace(day.snacks),
-      })),
+      days: ai.data.days.map((day) => {
+        const breakfast = cleanPlace(day.breakfast) ?? localDishPlace(0);
+        const lunch = cleanPlace(day.lunch) ?? localDishPlace(1);
+        const dinner = cleanPlace(day.dinner) ?? localDishPlace(2);
+        const snacks = cleanPlace(day.snacks) ?? localDishPlace(3);
+        return { day: day.day, breakfast, lunch, dinner, snacks };
+      }),
       sources: ai.sources,
       checkedAt: todayISO(),
       note: ai.data.days.length

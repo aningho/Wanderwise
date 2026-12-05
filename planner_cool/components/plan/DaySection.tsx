@@ -69,6 +69,22 @@ function syncMapPins(plan: TripPlan): TripPlan {
   return { ...plan, map: { ...plan.map, pins } };
 }
 
+/** Small inline tags for Part 4. Same style as the existing "Day N" chip. */
+function itemTags(item: ItineraryItem): string[] {
+  const tags: string[] = [];
+  const text = `${item.place} ${item.tip}`;
+  if (/\boptional\b/i.test(item.tip ?? "") && /\bsunrise\b/i.test(text)) {
+    tags.push("Optional");
+  }
+  if (/\brepeat visit\b|\brepeat\b/i.test(item.tip ?? "")) {
+    tags.push("Repeat visit");
+  }
+  if (/\blocal dish stop\b/i.test(item.tip ?? "")) {
+    tags.push("Local dish stop");
+  }
+  return tags;
+}
+
 function ItemRow({
   item,
   dayNumber,
@@ -89,6 +105,7 @@ function ItemRow({
   const [end, setEnd] = useState(item.endTime);
   const meta = typeMeta[item.type];
   const Icon = meta.icon;
+  const tags = itemTags(item);
 
   function openEditor() {
     setStart(item.startTime);
@@ -124,6 +141,18 @@ function ItemRow({
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                   {meta.label}
                 </span>
+                {tags.length ? (
+                  <span className="ml-1.5 inline-flex flex-wrap gap-1 align-middle">
+                    {tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-ink/20 bg-card px-1.5 py-0.5 text-[9px] font-semibold text-muted"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
               </div>
             </div>
             <div className="flex items-center gap-2">

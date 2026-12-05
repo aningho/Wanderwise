@@ -1,3 +1,4 @@
+import { getTripTargets } from "@/lib/ai/trip-targets";
 import type {
   EnrichmentRequest,
   FoodResult,
@@ -41,6 +42,13 @@ export function enrichmentRequestFor(
   plan: TripPlan,
   request: TripRequest,
 ): EnrichmentRequest {
+  // The same targets the planner uses, so the food search asks for about 30%
+  // more candidates than the plan needs.
+  const targets = getTripTargets({
+    ...request,
+    days: plan.facts.days,
+  });
+
   return {
     destination: plan.destination.name,
     from: request.from,
@@ -49,6 +57,7 @@ export function enrichmentRequestFor(
     budget: request.budget,
     budgetMode: request.budgetMode,
     startDate: plan.facts.startDate ?? undefined,
+    endDate: plan.facts.endDate ?? undefined,
     travelType: request.travelType,
     travelModes: request.travelModes,
     accommodation: request.accommodation,
@@ -57,6 +66,16 @@ export function enrichmentRequestFor(
     allergies: request.health?.allergies,
     peopleWithKids: request.extras?.withKids,
     peopleWithSeniors: request.extras?.withSeniors,
+    pace: targets.pace,
+    interests: request.interests,
+    tripTargets: {
+      foodPerFullDay: targets.food.perFullDay,
+      foodTarget: targets.food.target,
+      foodCandidateTarget: targets.food.candidateTarget,
+      ageRule: targets.ageRule,
+      sightsPerDayMin: targets.sights.perDay.min,
+      sightsPerDayMax: targets.sights.perDay.max,
+    },
   };
 }
 

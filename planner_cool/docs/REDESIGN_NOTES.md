@@ -34,7 +34,10 @@ The existing `motion` package is retained only where it already drove UI behavio
 
 `components/motion/` contains: `SmoothScroll`, `SplitReveal`, `Marquee`, `Parallax`,
 `PinnedExpand`, `StackCards`, `HorizontalSteps`, `Magnetic`, `Sticker`, plus the global
-`IntroLoader`, `PageTransition`, `ScrollProgress` and `CursorLabel`.
+`IntroLoader`, `PageTransition` and `CursorLabel`.
+
+The scroll-linked plane and its dotted right-edge rail (`ScrollProgress`) were removed in
+change request #5; see [`CR5_NOTES.md`](CR5_NOTES.md).
 
 - Lenis runs with `autoRaf: false`; a single `gsap.ticker` drives it and
   `ScrollTrigger.update` on Lenis scroll. All listeners/triggers are cleaned up.

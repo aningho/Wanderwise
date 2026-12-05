@@ -8,16 +8,16 @@ import {
   validationError,
 } from "@/lib/api";
 import { researchForHotels } from "@/lib/ai/enrichment";
-import {
-  allowedSourceUrls,
-  bookingUrl,
-  verifiedSourceName,
-  verifiedUrl,
-} from "@/lib/ai/enrichmentUtils";
+import { allowedSourceUrls, verifiedSourceName, verifiedUrl } from "@/lib/ai/enrichmentUtils";
 import { generateStructured, isMockMode } from "@/lib/ai/gemini";
 import { HOTELS_PROMPT } from "@/lib/ai/prompts/enrichment";
-import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
 import { todayISO } from "@/lib/dates";
+import {
+  buildHotelsResponse,
+  linkContextFor,
+  tryBrowserProvider,
+} from "@/lib/hotels/get-hotels";
+import { computeStayDates } from "@/lib/hotels/mmt-links";
 import {
   enrichmentRequestSchema,
   hotelsContentSchema,
@@ -48,52 +48,87 @@ export async function POST(request: Request) {
     return unavailable("Live details are unavailable right now.");
   }
 
+  const input = parsed.data;
+
+  // Dates drive every MakeMyTrip link. Missing dates fall back to a clearly
+  // labelled example window instead of guessing a city code.
+  const stay = computeStayDates(input);
+  const assumptions = stay.assumed && stay.assumption ? [stay.assumption] : [];
+
   try {
-    const research = await researchForHotels(parsed.data);
-    if (!research.results.length) {
-      return unavailable("We couldn't find live hotel options for this trip.");
-    }
+    // The optional browser provider and the always-on search path run in
+    // parallel. Either may return nothing; neither may crash the request.
+    const [scraped, research] = await Promise.all([
+      tryBrowserProvider(input),
+      researchForHotels(input).catch(() => null),
+    ]);
 
-    const ai = await generateStructured({
-      schema: hotelsContentSchema,
-      systemPrompt: HOTELS_PROMPT,
-      payload: parsed.data,
-      research,
-      maxOutputTokens: 4000,
-    });
+    let aiOptions: HotelsResult["options"] = [];
 
-    const allowed = allowedSourceUrls(ai.sources);
-    const stayNights = Math.max(1, (parsed.data.days ?? 1) - 1);
+    if (research?.results.length) {
+      const ai = await generateStructured({
+        schema: hotelsContentSchema,
+        systemPrompt: HOTELS_PROMPT,
+        payload: input,
+        research,
+        maxOutputTokens: 4000,
+      });
 
-    const options = ai.data.options.slice(0, 3).map((option) => {
-      const pricePerNight = option.pricePerNight;
-      return {
+      const allowed = allowedSourceUrls(ai.sources);
+      // Gemini may only organise what the research said. It never supplies
+      // links, ids or price sources — those are added below from real data.
+      aiOptions = ai.data.options.slice(0, 3).map((option) => ({
         ...option,
-        totalForStay:
-          option.totalForStay ??
-          (pricePerNight !== null ? Math.round(pricePerNight * stayNights) : null),
         reviewHighlights: option.reviewHighlights.slice(0, 3),
         amenities: option.amenities.slice(0, 4),
-        bookingUrl: bookingUrl(option.bookingUrl, allowed, MAKE_MY_TRIP_URLS.hotels),
         sourceUrl: verifiedUrl(option.sourceUrl, allowed),
         sourceName: verifiedSourceName(option.sourceUrl, allowed) ?? option.sourceName,
         checkedAt: todayISO(),
-      };
+      }));
+    }
+
+    if (!aiOptions.length && !scraped.length) {
+      return unavailable(
+        "We couldn't find live hotel prices for this trip. Search on MakeMyTrip instead.",
+      );
+    }
+
+    const built = buildHotelsResponse({
+      options: aiOptions,
+      research,
+      context: linkContextFor(input),
+      scraped,
+      assumptions,
     });
 
+    const note = assumptions.length
+      ? `${assumptions[0]} ${built.note ?? ""}`.trim()
+      : built.note;
+
     const result: HotelsResult = {
-      options,
-      sources: ai.sources,
-      checkedAt: todayISO(),
-      note: options.length
-        ? "Prices seen on this date. Please confirm on the booking site before paying."
-        : "We couldn't find live hotel prices for this trip. Search on MakeMyTrip.",
+      options: built.options,
+      sources: built.sources,
+      checkedAt: built.checkedAt,
+      note:
+        note ||
+        (built.options.length
+          ? "We couldn't find live hotel prices for this trip. Search on MakeMyTrip."
+          : null),
     };
 
     return NextResponse.json(result, { headers: NO_STORE });
   } catch (error) {
     if (error instanceof Error) {
-      return unavailable("Live details unavailable right now.");
+      // Always leave a working search link instead of an empty section.
+      return NextResponse.json(
+        {
+          options: [],
+          sources: [],
+          checkedAt: todayISO(),
+          note: "Live hotel details are unavailable right now. Search on MakeMyTrip.",
+        } satisfies HotelsResult,
+        { headers: NO_STORE },
+      );
     }
     return apiErrorResponse(error);
   }

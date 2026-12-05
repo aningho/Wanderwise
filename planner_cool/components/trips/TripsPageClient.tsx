@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import gsap from "gsap";
 import { Flip } from "gsap/Flip";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   AlertTriangle,
   ArrowRight,
@@ -35,6 +36,12 @@ import {
   renameTrip,
   type SavedTrip,
 } from "@/lib/trips";
+import {
+  removeTripLocally,
+  restoreTripLocally,
+  shouldShowAuthSkeleton,
+  shouldShowEmptyState,
+} from "@/lib/trips/list-state";
 import { cn, errorMessage } from "@/lib/utils";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { Modal } from "@/components/ui/Modal";
@@ -42,7 +49,7 @@ import { Skeleton } from "@/components/wander";
 import { Suitcase } from "@/components/illustrations/Suitcase";
 import { Compass as CompassIllustration } from "@/components/illustrations/Compass";
 
-gsap.registerPlugin(Flip);
+gsap.registerPlugin(Flip, ScrollTrigger);
 
 function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
   if (status === "over") return <AlertTriangle className="h-3 w-3" aria-hidden="true" />;
@@ -54,6 +61,9 @@ export function TripsPageClient() {
   const { user, loading: authLoading, configured } = useAuth();
   const [trips, setTrips] = useState<SavedTrip[]>([]);
   const [loading, setLoading] = useState(true);
+  // `loaded` is the difference between "we have never fetched" and "we fetched
+  // and there are no trips". Only the second one may show the empty state.
+  const [loaded, setLoaded] = useState(false);
   const [oldTripCount, setOldTripCount] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -63,6 +73,7 @@ export function TripsPageClient() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const flipState = useRef<Flip.FlipState | null>(null);
+  const refreshTimer = useRef<number | null>(null);
 
   function captureFlip() {
     const grid = gridRef.current;
@@ -74,16 +85,31 @@ export function TripsPageClient() {
     if (!flipState.current) return;
     const state = flipState.current;
     flipState.current = null;
+    // NOTE: no `absolute: true` here. GSAP sets position:absolute on the
+    // remaining cards for the flip, which collapses the grid to zero height
+    // for a frame — the footer and the "no trips" area jump up, then snap
+    // back. A plain transform flip keeps the layout height stable.
     const animation = Flip.from(state, {
-      duration: 0.45,
+      duration: 0.35,
       ease: "expo.out",
-      absolute: true,
       onComplete: () => {
-        gsap.set("[data-flip-id]", { clearProps: "position,width,height" });
+        gsap.set("[data-flip-id]", { clearProps: "transform,position,width,height" });
       },
     });
     return () => {
       animation.kill();
+    };
+  }, [trips]);
+
+  // The list height changes when a card is removed. ScrollTrigger-heavy pages
+  // recalculate once, quietly, instead of on every mutation.
+  useEffect(() => {
+    if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+    refreshTimer.current = window.setTimeout(() => {
+      ScrollTrigger.refresh();
+    }, 180);
+    return () => {
+      if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
     };
   }, [trips]);
 
@@ -101,27 +127,33 @@ export function TripsPageClient() {
 
     let active = true;
 
-    const load = () => {
-      setLoading(true);
+    // `quiet` keeps the current cards on screen while we re-read the list in
+    // the background. It is used after delete so the page never falls back to
+    // the skeleton.
+    const load = (quiet = false) => {
+      if (!quiet) setLoading(true);
       listTrips()
         .then((next) => {
           if (!active) return;
           captureFlip();
           setTrips(next);
           setLoading(false);
+          setLoaded(true);
         })
         .catch((caught) => {
           if (!active) return;
           setError(errorMessage(caught));
           setLoading(false);
+          setLoaded(true);
         });
     };
 
     load();
-    window.addEventListener("wanderwise:trips-changed", load);
+    const onChanged = () => load(true);
+    window.addEventListener("wanderwise:trips-changed", onChanged);
     return () => {
       active = false;
-      window.removeEventListener("wanderwise:trips-changed", load);
+      window.removeEventListener("wanderwise:trips-changed", onChanged);
     };
   }, [authLoading, user]);
 
@@ -185,9 +217,10 @@ export function TripsPageClient() {
   async function confirmDelete() {
     if (!deleteTarget) return;
     const target = deleteTarget;
-    const previous = trips;
+    // Keep the exact position so a rollback puts the card back where it was.
+    const index = trips.findIndex((trip) => trip.id === target.id);
     captureFlip();
-    setTrips((current) => current.filter((trip) => trip.id !== target.id));
+    setTrips((current) => removeTripLocally(current, target.id));
     setDeleteTarget(null);
     setError("");
     setNotice("");
@@ -196,12 +229,17 @@ export function TripsPageClient() {
       await deleteTrip(target.id);
       setNotice("Trip deleted.");
     } catch (caught) {
-      setTrips(previous);
+      // Roll back only the removed card, not the whole list. The background
+      // refetch may have changed other cards in the meantime.
+      captureFlip();
+      setTrips((current) => restoreTripLocally(current, target, index));
       setError(errorMessage(caught));
     }
   }
 
-  if (authLoading) {
+  // Only show the "checking your session" skeleton on a real first load.
+  // Returning users keep the last known state instead of flashing a skeleton.
+  if (shouldShowAuthSkeleton(authLoading, loaded)) {
     return (
       <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6" aria-busy="true">
         <div className="glass h-32 p-5" aria-label="Checking your session">
@@ -314,7 +352,7 @@ export function TripsPageClient() {
         </p>
       ) : null}
 
-      {loading ? (
+      {loading && !loaded ? (
         <div className="grid gap-3 md:grid-cols-2" aria-label="Loading saved trips">
           {[0, 1, 2, 3].map((item) => (
             <div key={item} className="glass h-64 p-5">
@@ -325,7 +363,7 @@ export function TripsPageClient() {
             </div>
           ))}
         </div>
-      ) : !trips.length ? (
+      ) : shouldShowEmptyState(loaded, trips) ? (
         <div className="glass relative overflow-hidden p-10 text-center">
           <div className="pointer-events-none absolute -left-8 bottom-2 w-32 -rotate-6 opacity-20">
             <CompassIllustration className="h-auto w-full" />

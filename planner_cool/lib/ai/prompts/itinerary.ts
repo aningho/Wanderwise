@@ -17,6 +17,23 @@ descriptive meal suggestions are safer.
 
 Itinerary requirements:
 - Days must be numbered 1..N and facts.days must equal the number of day entries.
+- Follow the "tripTargets" block in the input exactly. It is computed by the application from
+  the trip length, pace, traveller ages and interests. It tells you how many food stops and
+  places to visit each day should have, whether a sunrise slot is allowed, and whether any
+  nightlife is allowed at all. If that block is missing, use 4 food stops per full day and
+  2–4 places per full day.
+- Food stops are real places only when the research names them. When real places run out, use a
+  "local dish stop": the dish name plus a real area or food street or market, with no invented
+  business name, the price null or an estimate, and the tip "Ask locals for a favourite stall".
+  Never invent a restaurant name.
+- At least 70% of food stops must be different places. No place more than twice in the whole
+  trip, never twice in the same day and never in back-to-back food slots. When you do repeat a
+  good real place, give a different suggested dish and mention it is a repeat in the tip.
+- Each full day needs at least 2 non-food places (sights, markets, viewpoints, experiences). Do
+  not repeat the same sight on two days. If the destination is small, add a nearby viewpoint, a
+  neighbourhood walk, a market or a short trip of 90 minutes or less each way, labelled clearly.
+- A sunrise slot is optional and must be marked "Optional" in the tip. Follow it with a late
+  breakfast and a lighter morning.
 - Every item needs a unique stable id, start and end time, place, type, approximate lat/lng
   (null if unknown), travel time to the next stop, transport mode, a per-person cost object,
   a short tip and 1-2 alternatives.

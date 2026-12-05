@@ -8,7 +8,12 @@ export type PriceStatus = z.infer<typeof priceStatusSchema>;
 const nullableString = z.string().nullable();
 const nullableNumber = z.number().nullable();
 
-export const hotelOptionSchema = z.object({
+/**
+ * What Gemini is allowed to fill in. Deliberately narrower than the public
+ * hotel type: the model must never invent a MakeMyTrip id, link kind or price
+ * source. Those are added by our own code from real data.
+ */
+export const hotelAiOptionSchema = z.object({
   tier: z.enum(["Budget", "Best value", "Comfort"]),
   name: z.string(),
   stars: nullableNumber,
@@ -26,11 +31,21 @@ export const hotelOptionSchema = z.object({
   checkedAt: nullableString,
 });
 
-export const hotelsContentSchema = z.object({
-  options: z.array(hotelOptionSchema),
+export const hotelOptionSchema = hotelAiOptionSchema.extend({
+  // Part 1 (MakeMyTrip): every new field is optional so old saved plans and
+  // older responses still parse.
+  mmtHotelId: z.string().nullable().optional(),
+  taxesAndFees: nullableNumber.optional(),
+  bookingUrlKind: z.enum(["hotel", "search"]).optional(),
+  priceSource: z.enum(["browser", "search"]).optional(),
 });
 
-export const hotelsResultSchema = hotelsContentSchema.extend({
+export const hotelsContentSchema = z.object({
+  options: z.array(hotelAiOptionSchema),
+});
+
+export const hotelsResultSchema = z.object({
+  options: z.array(hotelOptionSchema),
   sources: z.array(sourceSchema),
   checkedAt: z.string(),
   note: z.string().nullable(),
@@ -118,6 +133,7 @@ export const enrichmentRequestSchema = z
     budget: z.number().min(0).max(1_000_000_000).optional(),
     budgetMode: z.enum(["per_person", "total"]).optional(),
     startDate: z.string().optional(),
+    endDate: z.string().optional(),
     travelType: z.enum(["One Way", "Round Trip", "Multi-City"]).optional(),
     travelModes: z.array(z.string()).optional(),
     accommodation: z.array(z.string()).optional(),
@@ -126,6 +142,19 @@ export const enrichmentRequestSchema = z
     allergies: z.string().optional(),
     peopleWithKids: z.boolean().optional(),
     peopleWithSeniors: z.boolean().optional(),
+    // Part 4: the planner targets let the food search aim for enough places.
+    pace: z.string().optional(),
+    interests: z.array(z.string()).optional(),
+    tripTargets: z
+      .object({
+        foodPerFullDay: z.number().int().min(2).max(6),
+        foodTarget: z.number().int().min(1).max(120),
+        foodCandidateTarget: z.number().int().min(1).max(200),
+        ageRule: z.enum(["kids", "seniors", "adults"]),
+        sightsPerDayMin: z.number().int().min(1).max(8),
+        sightsPerDayMax: z.number().int().min(1).max(8),
+      })
+      .optional(),
   })
   .strict();
 

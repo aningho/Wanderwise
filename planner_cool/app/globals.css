@@ -67,6 +67,9 @@ html {
   scroll-behavior: auto;
   overflow-x: clip;
   background: var(--paper);
+  /* The delete dialog locks body scroll. Reserving the scrollbar gutter keeps
+     the page width steady so cards do not shift when it opens or closes. */
+  scrollbar-gutter: stable;
 }
 
 html.lenis,
@@ -650,7 +653,6 @@ body:has(select:focus) .planner-sticky {
     min-height: 240px !important;
   }
 
-  .scroll-progress,
   .steps-route,
   .steps-train {
     display: none !important;
