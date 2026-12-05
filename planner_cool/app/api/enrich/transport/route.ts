@@ -65,7 +65,6 @@ export async function POST(request: Request) {
       systemPrompt: TRANSPORT_PROMPT,
       payload: parsed.data,
       research,
-      maxOutputTokens: 5000,
     });
 
     const allowed = allowedSourceUrls(ai.sources);

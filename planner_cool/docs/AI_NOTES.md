@@ -60,7 +60,7 @@ const response = await ai.models.generateContent({
     systemInstruction: SYSTEM_PROMPT,
     responseMimeType: "application/json",
     responseSchema: schemaWithoutDollarSchema,
-    maxOutputTokens: 9000,
+    maxOutputTokens: 65536,
     temperature: 0.35,
   },
 });
@@ -85,6 +85,30 @@ SDK's compatibility mapping.
 Every AI output field is required. Optional scalar values use `.nullable()` rather than
 `.optional()`, matching the existing plan/UI data model. If the JSON parse or zod validation
 fails, WanderWise retries once with a short “return only valid JSON” correction.
+
+### Output length: why long plans used to fail
+
+A day-by-day plan is a big JSON document. The output token count grows with the trip length, and
+this was measured against the live API on 5 December 2026:
+
+| Trip | Output tokens | Result at the old 9,000 cap |
+|---|---|---|
+| 1 day | ~4,800 | OK |
+| 2 days | ~6,400 | OK |
+| 3 days | ~8,200 | OK, but only just |
+| 4 days | ~9,410 | **cut off → "invalid plan"** |
+| 7 days | >9,000 | **cut off mid-Day 6** |
+| 10 days | ~21,700 | cut off |
+| 21 days | ~32,200 | cut off |
+
+When Gemini hits the cap it sets `finishReason: "MAX_TOKENS"` and returns a half-written object,
+so `JSON.parse` throws and the old code reported “Gemini returned an invalid plan” — even though
+Gemini was behaving correctly. That was the whole bug: 1–3 day trips worked, 4+ days failed.
+
+Both configured models allow **65,536** output tokens. `generateStructured` now always asks for
+that ceiling. It is a maximum, not a reservation, so short plans cost the same as before. A
+truncated response is now detected via `finishReason` and reported as “too long”, and the
+pointless correction retry is skipped for it. `tests/gemini-budget.test.ts` locks this in.
 
 `response.text` is the generated JSON. We do **not** treat model-provided source URLs as
 trustworthy; the API routes replace them with Tavily's source list.

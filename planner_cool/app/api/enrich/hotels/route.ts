@@ -71,7 +71,6 @@ export async function POST(request: Request) {
         systemPrompt: HOTELS_PROMPT,
         payload: input,
         research,
-        maxOutputTokens: 4000,
       });
 
       const allowed = allowedSourceUrls(ai.sources);

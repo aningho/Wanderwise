@@ -39,7 +39,6 @@ export async function POST(request: Request) {
         seed: seed ?? null,
       },
       research,
-      maxOutputTokens: 7000,
     });
 
     const content = {

@@ -49,7 +49,8 @@ export async function POST(request: Request) {
         change,
       },
       research,
-      maxOutputTokens: 9000,
+      // A what-if rewrites the entire plan, so it uses the same full output
+      // budget as a fresh generation. A small cap truncated long plans.
     });
 
     const sources = mergeSources(plan.sources, ai.sources);

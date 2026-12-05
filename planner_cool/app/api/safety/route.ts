@@ -38,7 +38,6 @@ export async function POST(request: Request) {
       systemPrompt: SAFETY_PROMPT,
       payload: { destination, startDate: startDate ?? null, endDate: endDate ?? null },
       research,
-      maxOutputTokens: 4000,
     });
 
     const report = {

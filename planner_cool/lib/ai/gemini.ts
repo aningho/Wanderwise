@@ -10,6 +10,20 @@ import type { ResearchResult } from "@/lib/search/tavily";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const DEFAULT_FALLBACK_MODEL = "gemini-3.6-flash";
 
+/**
+ * Gemini truncates the JSON when it runs out of output tokens. A long trip is
+ * a long plan: measured on 5 December 2026, a 4-day plan needed 9,410 tokens
+ * and a 21-day plan about 32,000. The old 9,000-token cap cut plans off
+ * mid-object, which is why "Plan a trip" failed for 4+ days while 1–3 day
+ * trips worked.
+ *
+ * Both configured models allow 65,536 output tokens. This is a maximum, not a
+ * reservation, so asking for all of it costs nothing on short responses and
+ * removes the failure entirely. The per-call `maxOutputTokens` hint is
+ * therefore ignored: a smaller cap only ever truncates a long plan.
+ */
+const OUTPUT_TOKEN_CEILING = 65_536;
+
 let client: GoogleGenAI | null = null;
 
 export function isMockMode(): boolean {
@@ -53,7 +67,6 @@ type GenerateInput<S extends z.ZodType> = {
   systemPrompt: string;
   payload: unknown;
   research?: ResearchResult | null;
-  maxOutputTokens?: number;
 };
 
 export type AiResult<T> = {
@@ -75,7 +88,7 @@ export async function generateStructured<S extends z.ZodType>(
 ): Promise<AiResult<z.output<S>>> {
   const model = process.env.GEMINI_MODEL || DEFAULT_MODEL;
   const fallbackModel = process.env.GEMINI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
-  const maxOutputTokens = input.maxOutputTokens ?? 4000;
+  const maxOutputTokens = OUTPUT_TOKEN_CEILING;
 
   const researchKey = input.research
     ? {
@@ -154,7 +167,11 @@ export async function generateStructured<S extends z.ZodType>(
   }
 
   let invalidIssues = "";
+  let truncated = false;
   const parse = (candidate: typeof response) => {
+    // Gemini says MAX_TOKENS when the JSON was cut off. Retrying the same
+    // prompt cannot help, so remember it and report something useful.
+    truncated = candidate.candidates?.[0]?.finishReason === "MAX_TOKENS";
     const text = candidate.text;
     if (!text) return null;
     try {
@@ -169,14 +186,17 @@ export async function generateStructured<S extends z.ZodType>(
       }
       return parsed.data;
     } catch {
-      invalidIssues = "Response was not valid JSON";
+      invalidIssues = truncated
+        ? `Response was cut off after ${candidate.usageMetadata?.candidatesTokenCount ?? maxOutputTokens} tokens`
+        : "Response was not valid JSON";
       return null;
     }
   };
 
   let data = parse(response);
 
-  if (!data) {
+  // A truncated answer is not a formatting slip, so skip the correction retry.
+  if (!data && !truncated) {
     try {
       response = await callModel(
         usedModel,
@@ -190,7 +210,15 @@ export async function generateStructured<S extends z.ZodType>(
 
   if (!data) {
     if (process.env.NODE_ENV !== "production") {
-      console.warn(`[WanderWise Gemini] invalid output: ${invalidIssues}`);
+      console.warn(
+        `[WanderWise Gemini] invalid output (truncated=${truncated}): ${invalidIssues}`,
+      );
+    }
+    if (truncated) {
+      throw new AiError(
+        "This plan was too long for one response and got cut off. Try fewer days, or set GEMINI_MODEL to a model with a larger output limit.",
+        502,
+      );
     }
     throw new AiError(
       "Gemini returned an invalid plan. This can happen occasionally — please try again.",

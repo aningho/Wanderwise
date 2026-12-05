@@ -77,7 +77,6 @@ export async function POST(request: Request) {
         },
       },
       research,
-      maxOutputTokens: 9000,
     });
 
     const normalized = normalizePlanContent({
@@ -107,7 +106,8 @@ export async function POST(request: Request) {
               plan: content,
             },
             research,
-            maxOutputTokens: 9000,
+            // The repair returns the whole plan again, so it gets the same
+            // (full) output budget as the first call.
           });
           return fix.data;
         } catch {
