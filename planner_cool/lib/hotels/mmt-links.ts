@@ -225,6 +225,11 @@ export type BuildListingUrlInput = {
   checkin: string;
   checkout: string;
   travellers?: number | null;
+  /**
+   * What MakeMyTrip should search for in the listing. Defaults to the city;
+   * a hotel name narrows the same city page down to that hotel.
+   */
+  searchText?: string | null;
 };
 
 /**
@@ -250,7 +255,7 @@ export function buildListingUrl(input: BuildListingUrlInput): string {
     locusType: "city",
     roomStayQualifier: guests.roomStayQualifier,
     rsc: guests.rsc,
-    searchText: input.cityName.trim(),
+    searchText: input.searchText?.trim() || input.cityName.trim(),
   });
 
   return `https://www.makemytrip.com/hotels/hotel-listing/?${params.toString()}`;
@@ -263,13 +268,19 @@ export type BuildHotelUrlInput = {
   travellers?: number | null;
   hotelId?: string | null;
   seoUrl?: string | null;
+  /** Used for the last-resort search link so it finds THIS hotel. */
+  hotelName?: string | null;
 };
 
 /**
  * Best direct link for one hotel:
  *   1. hotel-details URL when we know the real MakeMyTrip hotelId
  *   2. an SEO hotel page found in a real source (kept exactly as found)
- *   3. the city listing as a "search" link
+ *   3. a city listing pre-filtered by the hotel's name
+ *   4. the plain city listing
+ *
+ * Step 3 matters: the button must not dump the traveller on the MakeMyTrip
+ * home page when we know the hotel's name.
  */
 export function buildHotelUrl(input: BuildHotelUrlInput): {
   url: string;
@@ -309,6 +320,7 @@ export function buildHotelUrl(input: BuildHotelUrlInput): {
       checkin: input.checkin,
       checkout: input.checkout,
       travellers: input.travellers,
+      searchText: input.hotelName?.trim() || null,
     }),
     kind: "search",
   };
@@ -335,8 +347,14 @@ export function parseMmtHotelUrl(url?: string | null): {
   const cleanId =
     hotelId && /^[A-Za-z0-9_-]{4,40}$/.test(hotelId) ? hotelId : null;
 
-  // SEO pages look like /hotels/<slug>-details-<city>.html
-  const seoMatch = /\/hotels\/[a-z0-9-]+-details-[a-z0-9-]+\.html$/i.test(parsed.pathname);
+  // SEO hotel pages look like /hotels/<slug>-details-<city>.html.
+  // Real MakeMyTrip slugs use BOTH hyphens and underscores, e.g.
+  //   /hotels/le_meridien_goa_calangute-details-goa.html
+  //   /hotels/review-of-grand_hyatt_goa-details-goa.html
+  // Only allowing hyphens used to reject almost every real hotel page and
+  // fall back to the city listing, which is why "Book on MakeMyTrip" opened
+  // the MakeMyTrip home page instead of that hotel.
+  const seoMatch = /\/hotels\/[a-z0-9_-]+-details-[a-z0-9_-]+\.html$/i.test(parsed.pathname);
   return {
     hotelId: cleanId,
     seoUrl: !cleanId && seoMatch ? parsed.toString() : null,

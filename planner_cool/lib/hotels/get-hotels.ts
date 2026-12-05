@@ -14,6 +14,7 @@ import {
   resolveCityCode,
 } from "@/lib/hotels/mmt-links";
 import { fetchMmtHotels } from "@/lib/hotels/providers/mmt-browser";
+import { extractHotelDetails } from "@/lib/hotels/mmt-details";
 import type { ScrapedHotel } from "@/lib/hotels/mmt-parse";
 import type { ResearchResult } from "@/lib/search/tavily";
 import type { EnrichmentRequest, HotelOption } from "@/lib/schemas/enrichment";
@@ -62,6 +63,26 @@ export function normalizeHotelName(name: string): string {
     .replace(/\b(hotel|hotels|the|resort|spa|by|and)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * MakeMyTrip URLs sometimes reach us as the hotel name, because the source
+ * title was just the link. "crystal_goa_rooms_free_wi_fi" is not a made-up
+ * name — it is the real slug — but it should be shown as words, not code.
+ * A normal name is returned untouched.
+ */
+export function prettyHotelName(name: string): string {
+  const value = name.trim();
+  if (!value) return value;
+
+  const looksLikeSlug = /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/i.test(value) || /[_]/.test(value);
+  if (!looksLikeSlug) return value;
+
+  return value
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 /**
@@ -142,6 +163,7 @@ export function decorateSearchOptions(
   options: HotelOption[],
   links: CapturedMmtLink[],
   context: LinkContext,
+  research?: ResearchResult | null,
 ): HotelOption[] {
   return options.map((option) => {
     const matched = matchCapturedLink(option.name, links);
@@ -152,6 +174,8 @@ export function decorateSearchOptions(
       travellers: context.travellers,
       hotelId: matched?.hotelId ?? null,
       seoUrl: matched?.seoUrl ?? null,
+      // Last resort: search the city listing for this hotel's name.
+      hotelName: option.name,
     });
 
     const perNight = option.pricePerNight;
@@ -163,8 +187,18 @@ export function decorateSearchOptions(
           ? perNight * nights + option.taxesAndFees
           : perNight * nights;
 
+    // Stars and guest rating are often left null by the model even when the
+    // research states them. Read them from the same source text instead of
+    // guessing; anything the text does not say stays null.
+    const details = extractHotelDetails(option.name, research ?? null);
+
     return {
       ...option,
+      stars: option.stars ?? details.stars,
+      guestRating: option.guestRating ?? details.guestRating,
+      reviewCount: option.reviewCount ?? details.reviewCount,
+      ratingScale: details.ratingScale ?? null,
+      ratingLabel: details.ratingLabel ?? null,
       totalForStay,
       bookingUrl: link.url,
       bookingUrlKind: link.kind,
@@ -271,10 +305,13 @@ export function buildHotelsResponse(input: {
   note?: string | null;
 }): GetHotelsResult {
   const links = input.research ? captureMmtLinks(input.research, input.context.cityName) : [];
-  const search = decorateSearchOptions(input.options, links, input.context);
+  const search = decorateSearchOptions(input.options, links, input.context, input.research);
   const merged = mergeHotelOptions(input.scraped, search);
   const options = toThreeTiers(merged).map((option) => ({
     ...option,
+    // The source sometimes hands us a URL slug as the name. Show words, not
+    // "crystal_goa_rooms_free_wi_fi", but keep the real link as it is.
+    name: prettyHotelName(option.name),
     // A guessed tax estimate must never masquerade as a found total.
     totalForStay:
       option.totalForStay ??

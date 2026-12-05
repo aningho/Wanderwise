@@ -34,6 +34,7 @@ const GENERIC_TITLE_WORDS = new Set([
 ]);
 
 function isGenericTitle(value: string): boolean {
+  if (/^https?:\/\//i.test(value) || value.includes("://")) return true;
   const words = value
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, " ")
@@ -44,8 +45,14 @@ function isGenericTitle(value: string): boolean {
 
 function stripTitleSuffix(title: string): string {
   return title
+    // "Reviews of Grand Hyatt Goa - MakeMyTrip" -> "Grand Hyatt Goa"
+    .replace(/^\s*(reviews?\s+of|review\s+of)\s+/i, "")
     .replace(/\s*[|·-]\s*makemytrip(\.com)?\s*$/i, "")
     .replace(/\bmakemytrip(\.com)?\b/gi, "")
+    // "Star City Hotel BOOK Goa Hotel" / "Taj Exotica BOOK Goa Hotel"
+    .replace(/\s+BOOK\s+.*$/i, "")
+    // Trailing " - Hotel in Goa" / " | Hotel in Goa"
+    .replace(/\s*[|·-]\s*hotels?\s+in\s+[\w\s,]+$/i, "")
     .replace(/\s*[|·]\s*$/, "")
     .replace(/\s{2,}/g, " ")
     .trim();
@@ -67,13 +74,24 @@ function mentionsCityName(text: string, cityName: string): boolean {
   );
 }
 
-/** "the-taj-mahal-palace-mumbai-details-mumbai.html" → "the taj mahal palace mumbai" */
+/**
+ * "the-taj-mahal-palace-mumbai-details-mumbai.html" → "the taj mahal palace mumbai"
+ *
+ * Real slugs mix hyphens and underscores, and review pages are prefixed with
+ * "review-of-", e.g. "review-of-grand_hyatt_goa-details-goa.html".
+ */
 function hotelNameFromSlug(url: string): string | null {
   try {
     const path = new URL(url).pathname;
-    const match = /\/hotels\/([a-z0-9-]+)-details-[a-z0-9-]+\.html$/i.exec(path);
+    const match = /\/hotels\/([a-z0-9_-]+)-details-[a-z0-9_-]+\.html$/i.exec(path);
     if (!match) return null;
-    return match[1].replace(/-/g, " ").trim() || null;
+    return (
+      match[1]
+        .replace(/^review-of-/i, "")
+        .replace(/[-_]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim() || null
+    );
   } catch {
     return null;
   }

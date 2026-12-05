@@ -38,6 +38,13 @@ export const hotelOptionSchema = hotelAiOptionSchema.extend({
   taxesAndFees: nullableNumber.optional(),
   bookingUrlKind: z.enum(["hotel", "search"]).optional(),
   priceSource: z.enum(["browser", "search"]).optional(),
+  // MakeMyTrip sometimes rates out of 5 ("4/5") and sometimes out of 10
+  // ("8.7/10"). This records which scale the source used so the UI can print
+  // the number exactly as it was written instead of guessing.
+  ratingScale: z.number().nullable().optional(),
+  // When the source prints a band word instead of a number, e.g.
+  // "Very Good(139 RATINGS)", keep the word rather than inventing a score.
+  ratingLabel: z.string().nullable().optional(),
 });
 
 export const hotelsContentSchema = z.object({

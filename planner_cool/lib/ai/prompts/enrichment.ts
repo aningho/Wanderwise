@@ -24,6 +24,17 @@ pricePerNight and only use priceStatus "found" when the research states the numb
 tax rate yourself — leave totalForStay null and the application will compute the stay total.
 Copy the hotel name exactly as the research shows it, so the application can match the real
 MakeMyTrip link. Never invent a hotel id, booking URL or review count.
+
+Stars and ratings are the most commonly missed fields. Read them carefully:
+- stars is the hotel's own star category, for example "3 Star Hotel" or "5-star property".
+  Do NOT copy the number from a listing page heading such as "5 Star Hotels in Goa" or
+  "3 Star Hotels in Goa" — those describe a search category, not this hotel.
+- guestRating is the guest score exactly as written, for example "Overall rating is : 4/5",
+  "4.5 out of 5" or "4.3 Excellent (3698 Ratings)". MakeMyTrip uses both a 5-point and a
+  10-point scale, so copy the number and do not rescale it.
+- reviewCount is the number of ratings or reviews when the text gives one, for example
+  "(1378 Ratings)" or "reviewed by 7 guests".
+If the research does not state one of these, use null. Never estimate a star rating.
 `;
 
 export const TRANSPORT_PROMPT = `You are WanderWise Extras, comparing intercity transport.

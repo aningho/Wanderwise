@@ -125,10 +125,15 @@ function mergeResearch(groups: ResearchResult[]): ResearchResult {
 
 export function queriesForHotels(input: EnrichmentRequest): string[] {
   const styles = input.accommodation?.filter((style) => style !== "Any").join(" ") ?? "";
+  const city = destination(input);
   return [
-    `best ${styles} hotels ${destination(input)} ${perNightBudget(input)} ${monthYear(input)}`,
-    `makemytrip hotels ${destination(input)} price per night reviews rating ${monthYear(input)}`,
-    `makemytrip ${destination(input)} hotel tariffs taxes and fees star rating`,
+    `best ${styles} hotels ${city} ${perNightBudget(input)} ${monthYear(input)}`,
+    // Ask for individual hotel pages. Listing pages ("Hotels in Goa") carry
+    // almost no per-hotel detail, so the model cannot read a star category or
+    // guest score from them. These queries surface real /hotels/*-details-*
+    // pages, which is also where the direct MakeMyTrip link comes from.
+    `makemytrip ${city} hotel details reviews "star hotel" rating`,
+    `makemytrip ${city} hotel price per night reviews date`,
   ].filter((query) => query.replace(/\s+/g, " ").trim().length > 0);
 }
 

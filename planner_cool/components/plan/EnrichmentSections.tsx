@@ -111,6 +111,17 @@ function statusLabel(status: PriceStatus): string {
   return "NA";
 }
 
+/**
+ * Print a guest score the way the source wrote it. MakeMyTrip uses both a
+ * 5-point and a 10-point scale, and some hotels are scored to two decimals
+ * ("4.57 out of 5"), so keep that precision instead of rounding to 4.6.
+ */
+function formatRating(value: number, scale: number | null | undefined): string {
+  const text = Number.isInteger(value) ? String(value) : String(Number(value.toFixed(2)));
+  if (scale === 5 || scale === 10) return `${text}/${scale}`;
+  return text;
+}
+
 function SectionMessage({
   title,
   text,
@@ -303,16 +314,35 @@ export function HotelsSection({
                   <h3 className="mt-2 text-sm font-bold leading-snug text-ink">{option.name}</h3>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
                     {option.stars ? (
-                      <span className="inline-flex items-center gap-0.5">
+                      <span
+                        className="inline-flex items-center gap-0.5"
+                        title={`${option.stars}-star hotel`}
+                      >
                         {Array.from({ length: Math.min(5, option.stars) }).map((_, index) => (
                           <Star key={index} className="h-3 w-3 fill-amber-400 text-amber-400" aria-hidden="true" />
                         ))}
+                        <span className="ml-0.5 font-semibold text-ink/70">
+                          {option.stars}-star
+                        </span>
                       </span>
                     ) : null}
                     {option.guestRating !== null ? (
                       <span className="rounded-full bg-success-soft px-1.5 py-0.5 font-semibold text-success">
-                        {option.guestRating.toFixed(1)}
-                        {option.reviewCount !== null ? ` · ${option.reviewCount} reviews` : ""}
+                        {/* Print the score on the scale the source used: a 4/5
+                            must not be shown as "4.0" out of 10. Keep the
+                            source's own precision, so 4.57 stays 4.57. */}
+                        {formatRating(option.guestRating, option.ratingScale)}
+                        {option.reviewCount !== null
+                          ? ` · ${option.reviewCount} reviews`
+                          : ""}
+                      </span>
+                    ) : option.ratingLabel ? (
+                      // MakeMyTrip also prints a band word with no number.
+                      <span className="rounded-full bg-success-soft px-1.5 py-0.5 font-semibold text-success">
+                        {option.ratingLabel}
+                        {option.reviewCount !== null
+                          ? ` · ${option.reviewCount} reviews`
+                          : ""}
                       </span>
                     ) : null}
                   </div>
