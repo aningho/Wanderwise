@@ -99,12 +99,16 @@ export async function fetchTouristFirstPage(input: TouristQueryInput): Promise<T
       regionCode: regionCodeFor(input.request, input.destination),
       signal: input.signal,
     });
-    const pool = cleanPlaces(first.places, {
-      want: planPlaceRequests(20, config.maxRequestsPerPlan).targetPoolSize,
-      minRating: config.minRating,
-      minReviews: config.minReviews,
-    }).places;
-    return { pool, requestsUsed: 1, nextPageToken: first.nextPageToken, failed: false };
+    return {
+      pool: cleanPlaces(first.places, {
+        want: 0,
+        minRating: config.minRating,
+        minReviews: config.minReviews,
+      }).places,
+      requestsUsed: 1,
+      nextPageToken: first.nextPageToken,
+      failed: false,
+    };
   } catch (error) {
     if (error instanceof PlacesError) {
       return { pool: [], requestsUsed: 0, nextPageToken: null, failed: true };

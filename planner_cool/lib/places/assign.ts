@@ -49,8 +49,14 @@ export function assignPlacesToDays(input: AssignInput): AssignResult {
   const days: AssignResult["days"] = [];
   const used: PlacePoolItem[] = [];
 
-  for (const quota of input.quotas) {
-    const wanted = Math.max(0, quota.touristPlaces);
+  const allocation = allocateAcrossDays(
+    input.quotas.map((quota) => Math.max(0, quota.touristPlaces)),
+    candidates.length,
+  );
+
+  for (let index = 0; index < input.quotas.length; index += 1) {
+    const quota = input.quotas[index];
+    const wanted = allocation[index];
     const chosen: PlacePoolItem[] = [];
     if (wanted > 0 && remaining.length > 0) {
       const seed = remaining.shift() as PlacePoolItem;
@@ -72,6 +78,43 @@ export function assignPlacesToDays(input: AssignInput): AssignResult {
     .sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER));
 
   return { days, used, backups };
+}
+
+/**
+ * Split the available places across the days.
+ *
+ * When there are enough places, every day gets exactly its quota. When the pool
+ * is short, an early day must not eat the whole pool: each day that wants a place
+ * gets one first, then the rest go to the days with the most room. Without this,
+ * a short pool left the last days with food only and no sightseeing at all.
+ */
+export function allocateAcrossDays(quotas: number[], available: number): number[] {
+  const allocation = quotas.map(() => 0);
+  let budget = Math.max(0, Math.min(available, quotas.reduce((sum, quota) => sum + quota, 0)));
+
+  for (let index = 0; index < quotas.length && budget > 0; index += 1) {
+    if (quotas[index] > 0) {
+      allocation[index] = 1;
+      budget -= 1;
+    }
+  }
+
+  while (budget > 0) {
+    let target = -1;
+    let mostRoom = 0;
+    for (let index = 0; index < quotas.length; index += 1) {
+      const room = quotas[index] - allocation[index];
+      if (room > mostRoom) {
+        mostRoom = room;
+        target = index;
+      }
+    }
+    if (target < 0) break;
+    allocation[target] += 1;
+    budget -= 1;
+  }
+
+  return allocation;
 }
 
 function findNearestIndex(remaining: PlacePoolItem[], chosen: PlacePoolItem[]): number {

@@ -210,4 +210,46 @@ describe("assignment", () => {
     expect(names[0]).toBe("Amber Fort");
     expect(names).toContain("Nahargarh Fort");
   });
+
+  it("spreads a short pool so no day is left without a place", () => {
+    const shortPool = jaipur.slice(0, 6);
+    const result = assignPlacesToDays({
+      pool: shortPool,
+      quotas: [
+        { day: 1, touristPlaces: 2 },
+        { day: 2, touristPlaces: 5 },
+        { day: 3, touristPlaces: 5 },
+        { day: 4, touristPlaces: 4 },
+        { day: 5, touristPlaces: 2 },
+      ],
+    });
+    const counts = result.days.map((day) => day.places.length);
+    expect(counts.every((count) => count >= 1)).toBe(true);
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(shortPool.length);
+  });
+
+  it("gives every day one place before any day gets a second", () => {
+    const result = assignPlacesToDays({
+      pool: jaipur.slice(0, 4),
+      quotas: [
+        { day: 1, touristPlaces: 2 },
+        { day: 2, touristPlaces: 5 },
+        { day: 3, touristPlaces: 5 },
+        { day: 4, touristPlaces: 4 },
+        { day: 5, touristPlaces: 2 },
+      ],
+    });
+    expect(result.days.map((day) => day.places.length)).toEqual([1, 1, 1, 1, 0]);
+  });
+
+  it("fills quotas exactly when the pool is large enough", () => {
+    const result = assignPlacesToDays({
+      pool: jaipur,
+      quotas: [
+        { day: 1, touristPlaces: 2 },
+        { day: 2, touristPlaces: 3 },
+      ],
+    });
+    expect(result.days.map((day) => day.places.length)).toEqual([2, 3]);
+  });
 });
