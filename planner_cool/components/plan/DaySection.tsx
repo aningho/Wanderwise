@@ -82,6 +82,9 @@ function itemTags(item: ItineraryItem): string[] {
   if (/\blocal dish stop\b/i.test(item.tip ?? "")) {
     tags.push("Local dish stop");
   }
+  if (item.generic) {
+    tags.push("Generic suggestion");
+  }
   return tags;
 }
 
@@ -89,16 +92,20 @@ function ItemRow({
   item,
   dayNumber,
   changed,
+  backup,
   onSaveTimes,
   onRemove,
   onSwap,
+  onUseBackup,
 }: {
   item: ItineraryItem;
   dayNumber: number;
   changed: boolean;
+  backup: { place: string; why: string } | null;
   onSaveTimes: (start: string, end: string) => void;
   onRemove: () => void;
   onSwap: (alternativeIndex: number) => void;
+  onUseBackup: (name: string, why: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState(item.startTime);
@@ -141,6 +148,13 @@ function ItemRow({
                 <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                   {meta.label}
                 </span>
+                {item.source === "google_places" && item.reviewsCount ? (
+                  <span className="ml-1.5 inline-flex align-middle">
+                    <span className="rounded-full border border-ink/20 bg-card px-1.5 py-0.5 text-[9px] font-semibold text-muted">
+                      Rated by {item.reviewsCount.toLocaleString("en-IN")} people
+                    </span>
+                  </span>
+                ) : null}
                 {tags.length ? (
                   <span className="ml-1.5 inline-flex flex-wrap gap-1 align-middle">
                     {tags.map((tag) => (
@@ -243,7 +257,7 @@ function ItemRow({
                 </button>
               </div>
 
-              {item.alternatives.length ? (
+              {item.alternatives.length || backup ? (
                 <div className="mt-3 border-t border-border pt-2 ">
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
                     Swap for an alternative
@@ -263,6 +277,19 @@ function ItemRow({
                         <span className="block text-[10px] text-muted">{alternative.why}</span>
                       </button>
                     ))}
+                    {backup ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUseBackup(backup.place, backup.why);
+                          setEditing(false);
+                        }}
+                        className="rounded-lg border border-border bg-white/60 px-2.5 py-1.5 text-left text-[11px] text-ink transition hover:border-accent/40 hover:bg-white   "
+                      >
+                        <span className="font-semibold">{backup.place}</span>
+                        <span className="block text-[10px] text-muted">{backup.why}</span>
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ) : null}
@@ -330,6 +357,48 @@ export function DaySection({
         };
       }),
     );
+  }
+
+  function applyPlanBackup(itemId: string, name: string, why: string) {
+    updateDayItems((items) =>
+      items.map((item) => {
+        if (item.id !== itemId) return item;
+        const backup = plan.placePool?.find((place) => place.name === name);
+        const back = {
+          place: item.place,
+          why: "Switch back to the original option.",
+          cost: item.cost,
+        };
+        return {
+          ...item,
+          place: name,
+          tip: why,
+          placeId: backup?.placeId,
+          generic: false,
+          lat: null,
+          lng: null,
+          alternatives: [back, ...item.alternatives].slice(0, 2),
+        };
+      }),
+    );
+  }
+
+  function backupFor(item: ItineraryItem): { place: string; why: string } | null {
+    if (item.type !== "attraction") return null;
+    const backup = plan.placePool?.find(
+      (place) =>
+        place.placeId !== item.placeId &&
+        !plan.days.some((planDay) =>
+          planDay.items.some(
+            (other) => other.type === "attraction" && other.placeId === place.placeId,
+          ),
+        ),
+    );
+    if (!backup) return null;
+    return {
+      place: backup.name,
+      why: "A saved backup from this trip that you have not visited yet.",
+    };
   }
 
   return (
@@ -421,9 +490,11 @@ export function DaySection({
                     item={item}
                     dayNumber={day.day}
                     changed={changed.includes(item.id)}
+                    backup={backupFor(item)}
                     onSaveTimes={(start, end) => saveTimes(item.id, start, end)}
                     onRemove={() => removeItem(item.id)}
                     onSwap={(index) => swapItem(item.id, index)}
+                    onUseBackup={(name, why) => applyPlanBackup(item.id, name, why)}
                   />
                 ))}
               </ol>
@@ -436,6 +507,22 @@ export function DaySection({
             </div>
           ) : null}
           </div>
+
+          {plan.days.some((candidate) =>
+            candidate.items.some((item) => item.source === "google_places"),
+          ) ? (
+            <p className="mt-4 text-[10px] leading-relaxed text-muted">
+              <span translate="no">Google Maps</span> place data. Ratings and review counts are
+              shown as returned by Google Places and can change.
+            </p>
+          ) : null}
+          {plan.placesFallback && plan.placesFallback !== "none" ? (
+            <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+              {plan.placesFallback === "partial"
+                ? "Some places were suggested by AI because Google Places did not return enough results."
+                : "Google Places was unavailable for this trip, so these places were suggested by AI."}
+            </p>
+          ) : null}
         </>
       )}
     </PlanSection>

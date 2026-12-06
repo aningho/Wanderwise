@@ -2,6 +2,47 @@
 
 These are the choices I made where the brief left room. Change any of them freely.
 
+## Change request: Google Places for real names
+
+Full behaviour is documented in [`PLACES.md`](PLACES.md). The assumptions worth knowing:
+
+- **One full-plan Gemini call, not a second document.** The brief's "itinerary call" reuses
+  the existing `tripPlanContentSchema` and `ITINERARY_PROMPT`, with a `googlePlaces` block
+  added to the payload. The model must use only those names, and the server validates and
+  refills afterwards, so a second parallel itinerary schema was unnecessary.
+- **Returned places are matched by normalised name, not only by id.** Gemini reliably copies
+  names; it is less reliable with ids. Each stop is matched to the planned day's stops by
+  name, then gets the real `placeId`, rank, rating and review count from the pool. Unknown
+  names on a day are removed and the day is refilled from that day's own places.
+- **The tourist request runs in parallel with the shape call.** It always asks for 20, so it
+  does not need the shape's answer first. The shape's `want` decides whether a second page
+  is needed.
+- **The deterministic shape is the safety net.** If Gemini fails twice, arrival and departure
+  days get 2 places, full days get the pace maximum (3/4/5), and no extras. A plan is always
+  valid.
+- **`want` is computed after clamping.** Extras that survive clamping reduce that day's
+  tourist count, so extras are never "free" slots.
+- **The extras request is one call at most.** Priority is nightlife (only if the age rule
+  allows it), then mall or market, then family evening. Anything unresolved stays generic.
+- **Regenerate reuses the saved pool.** The client sends `reusePlan.placePool`; the route
+  assigns from it and reports `placesRequestsUsed: 0`. A changed destination, or a day count
+  that needs more places than the pool holds, is the only thing that fetches more.
+- **The process-local daily limit is best-effort.** It resets on a cold start and is per
+  instance. The Google console quota remains the real hard stop. This is stated in the code
+  and docs so nobody treats it as a billing guarantee.
+- **No Google coordinates reach the browser.** `location` exists only on the server pool and
+  is stripped by `toPublicPlace`. This also keeps the Leaflet map compliant with Google's
+  terms.
+- **Attribution uses text, not the logo asset.** The itinerary shows
+  "Google Maps place data" in text with `translate="no"`, which the Places policy allows
+  when space is limited. The Google Maps logo assets are not bundled.
+- **Parsers were not checked against live data.** No `GOOGLE_PLACES_API_KEY` was available
+  while building, so the response parser is verified against the documented shape and mocked
+  fixtures. This is called out in `PLACES.md` with the probe script the owner can run.
+- **No localStorage of any Google content.** Guest plans store the same plan JSON (with
+  `placeId`, names, ratings) because that is the user's own saved trip, not a cache. No
+  shared or server-side cache of Google content exists.
+
 ## Change request #3 (final combined request)
 
 - **The codebase was newer than the prompt implied.** It already had Supabase auth, the

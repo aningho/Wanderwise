@@ -36,6 +36,22 @@ export const alternativeSchema = z.object({
   cost: moneySchema.nullable(),
 });
 
+export const placeSourceSchema = z.enum(["google_places", "ai"]);
+
+export const planPlaceSchema = z.object({
+  placeId: z.string(),
+  name: z.string(),
+  rank: z.number().int().nullable(),
+  reviewsCount: z.number().int().nullable(),
+  rating: z.number().nullable(),
+  address: z.string(),
+  source: placeSourceSchema,
+  generic: z.boolean(),
+});
+
+export type PlanPlace = z.infer<typeof planPlaceSchema>;
+export type PlaceSource = z.infer<typeof placeSourceSchema>;
+
 export const itineraryItemSchema = z.object({
   id: z.string(),
   startTime: z.string(),
@@ -49,6 +65,12 @@ export const itineraryItemSchema = z.object({
   cost: moneySchema,
   tip: z.string(),
   alternatives: z.array(alternativeSchema),
+  placeId: z.string().optional(),
+  generic: z.boolean().optional(),
+  rank: z.number().int().nullable().optional(),
+  reviewsCount: z.number().int().nullable().optional(),
+  rating: z.number().nullable().optional(),
+  source: placeSourceSchema.optional(),
 });
 
 export const dayPlanSchema = z.object({
@@ -163,6 +185,13 @@ export const tripFactsSchema = z.object({
   tripType: z.string(),
 });
 
+export const placeSourcesSchema = z.object({
+  google_places: z.number().int(),
+  ai: z.number().int(),
+});
+
+export const placesFallbackSchema = z.enum(["none", "partial", "full"]);
+
 export const tripPlanContentSchema = z.object({
   destination: destinationInfoSchema,
   assumptions: z.array(z.string()),
@@ -186,6 +215,10 @@ export const tripPlanContentSchema = z.object({
     pins: z.array(mapPinSchema),
   }),
   sources: z.array(sourceSchema),
+  placePool: z.array(planPlaceSchema).optional(),
+  placeSources: placeSourcesSchema.optional(),
+  placesRequestsUsed: z.number().int().optional(),
+  placesFallback: placesFallbackSchema.optional(),
 });
 
 export const tripPlanSchema = tripPlanContentSchema.extend({

@@ -100,15 +100,7 @@ export default function PlanMap({ plan }: { plan: TripPlan }) {
   }, [plan]);
 
   if (!hasCenter) {
-    return (
-      <div className="rounded-2xl border-2 border-ink bg-paper p-6 text-center">
-        <p className="text-sm font-semibold text-ink">Map coordinates are not available</p>
-        <p className="mt-1 text-xs text-muted">
-          The planner could not find reliable coordinates for this destination. Use the Google
-          Maps search link in Booking help instead.
-        </p>
-      </div>
-    );
+    return null;
   }
 
   return (

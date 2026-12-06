@@ -111,6 +111,8 @@ export function PlanView({
   const allSources = [...plan.sources, ...plan.safety.sources].filter(
     (source, index, list) => list.findIndex((item) => item.url === source.url) === index,
   );
+  const mapPins = plan.map.center !== null || plan.map.pins.length > 0;
+  const navItems = NAV_ITEMS.filter((item) => item.id !== "map" || mapPins);
 
   function handleWhatIf(updatedPlan: TripPlan, updatedChanged: string[], notes: string) {
     onPlanChange(updatedPlan);
@@ -159,6 +161,7 @@ export function PlanView({
         },
         trip.request.budgetStyle,
         controller.signal,
+        { placePool: plan.placePool ?? [] },
       );
       onPlanChange({ ...response.plan, id: plan.id });
       setChanged([]);
@@ -441,7 +444,7 @@ export function PlanView({
         data-lenis-prevent
         className="no-print mt-4 flex gap-1.5 overflow-x-auto pb-1 lg:hidden"
       >
-        {NAV_ITEMS.map((item) => (
+        {navItems.map((item) => (
           <a
             key={item.id}
             href={`#${item.id}`}
@@ -460,7 +463,7 @@ export function PlanView({
                 On this page
               </p>
               <ul className="mt-2 space-y-0.5">
-                {NAV_ITEMS.map((item) => (
+                {navItems.map((item) => (
                   <li key={item.id}>
                     <a
                       href={`#${item.id}`}
@@ -530,14 +533,16 @@ export function PlanView({
             </div>
           </PlanSection>
 
-          <PlanSection
-            id="map"
-            title="Map"
-            subtitle="Route and key stops. Pins are approximate — use local maps on the day."
-            icon={MapIcon}
-          >
-            <PlanMap plan={plan} />
-          </PlanSection>
+          {mapPins ? (
+            <PlanSection
+              id="map"
+              title="Map"
+              subtitle="Route and key stops. Pins are approximate — use local maps on the day."
+              icon={MapIcon}
+            >
+              <PlanMap plan={plan} />
+            </PlanSection>
+          ) : null}
 
           <PlanSection
             id="booking"

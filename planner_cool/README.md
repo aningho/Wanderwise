@@ -40,6 +40,16 @@ TAVILY_API_KEY=...
 MOCK_AI=false
 NEXT_PUBLIC_APP_NAME=WanderWise
 
+# Real tourist places from Google Places API (New). Server-only.
+GOOGLE_PLACES_API_KEY=
+PLACES_FALLBACK=ai
+PLACES_MAX_REQUESTS_PER_PLAN=3
+PLACES_EXTRA_REQUESTS=1
+PLACES_DAILY_LIMIT=30
+PLACES_MIN_RATING=4.0
+PLACES_MIN_REVIEWS=20
+PLACES_CACHE_SECONDS=0
+
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
 
@@ -57,6 +67,12 @@ design and protected by RLS. **Never add a service role key.**
 If Supabase is not configured, sign-in is disabled with a friendly message and guests can still
 plan. If Tavily is missing, the hotel/transport/food sections show NA and the base plan keeps
 working.
+
+Tourist places come from **Google Places API (New)**, ranked by the number of ratings. Gemini
+decides how many places each day should visit and then builds the itinerary only from the
+returned places. See [`docs/PLACES.md`](docs/PLACES.md) for the request budget, fallback,
+privacy/attribution decisions and the manual probe script. Without a
+`GOOGLE_PLACES_API_KEY`, the plan still generates through the AI fallback.
 
 ### AI layer
 

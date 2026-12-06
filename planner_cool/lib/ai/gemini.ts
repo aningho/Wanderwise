@@ -109,6 +109,8 @@ export async function generateStructured<S extends z.ZodType>(
     model,
     fallbackModel,
     maxOutputTokens,
+    prompt: input.systemPrompt,
+    schema: Object.keys(toGeminiResponseSchema(input.schema)),
   });
   const cached = getCached<AiResult<z.output<S>>>(key);
   if (cached) {

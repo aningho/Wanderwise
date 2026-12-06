@@ -1,5 +1,6 @@
 import type {
   DiscoverResult,
+  PlanPlace,
   SafetyReport,
   TripPlan,
   WhatIfRequest,
@@ -68,10 +69,11 @@ export function runPlan(
   destination?: DestinationChoice,
   budgetStyle?: string,
   signal?: AbortSignal,
+  reuse?: { placePool?: PlanPlace[] },
 ): Promise<PlanResponse> {
   return postJson<PlanResponse>(
     "/api/plan",
-    { request, destination, budgetStyle },
+    { request, destination, budgetStyle, reusePlan: reuse },
     signal,
   );
 }

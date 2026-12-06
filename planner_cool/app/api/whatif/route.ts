@@ -7,6 +7,7 @@ import { WHATIF_PROMPT } from "@/lib/ai/prompts/whatif";
 import { researchForWhatIf } from "@/lib/ai/research";
 import { generateMockWhatIf } from "@/lib/mock/plan";
 import { normalizePlanContent, stripPlanMeta } from "@/lib/planNormalize";
+import type { TripPlan, TripPlanContent } from "@/lib/schemas/plan";
 import { whatIfContentSchema, whatIfRequestSchema } from "@/lib/schemas/plan";
 
 export const runtime = "nodejs";
@@ -29,7 +30,15 @@ export async function POST(request: Request) {
     const content = normalizePlanContent(result.plan);
     return NextResponse.json(
       {
-        plan: { ...content, id: plan.id, createdAt: new Date().toISOString() },
+        plan: {
+          ...content,
+          id: plan.id,
+          createdAt: new Date().toISOString(),
+          placePool: plan.placePool ?? [],
+          placeSources: plan.placeSources,
+          placesRequestsUsed: 0,
+          placesFallback: plan.placesFallback ?? "none",
+        },
         changed: result.changed,
         notes: result.notes,
         generatedAt: new Date().toISOString(),
@@ -63,9 +72,19 @@ export async function POST(request: Request) {
       },
     });
 
+    const withPlaceData = carryPlaceData(content, plan);
+
     return NextResponse.json(
       {
-        plan: { ...content, id: plan.id, createdAt: new Date().toISOString() },
+        plan: {
+          ...withPlaceData,
+          id: plan.id,
+          createdAt: new Date().toISOString(),
+          placePool: plan.placePool ?? [],
+          placeSources: plan.placeSources,
+          placesRequestsUsed: 0,
+          placesFallback: plan.placesFallback ?? "none",
+        },
         changed: ai.data.changed,
         notes: ai.data.notes,
         generatedAt: new Date().toISOString(),
@@ -76,4 +95,44 @@ export async function POST(request: Request) {
   } catch (error) {
     return apiErrorResponse(error);
   }
+}
+
+function carryPlaceData(
+  content: TripPlanContent,
+  previous: TripPlan,
+): TripPlanContent {
+  const known = new Map<string, { placeId: string; reviewsCount: number | null; rating: number | null; source: "google_places" | "ai"; generic: boolean }>();
+  for (const day of previous.days) {
+    for (const item of day.items) {
+      if (item.type === "attraction" && item.placeId) {
+        known.set(item.place.toLowerCase(), {
+          placeId: item.placeId,
+          reviewsCount: item.reviewsCount ?? null,
+          rating: item.rating ?? null,
+          source: item.source ?? "google_places",
+          generic: item.generic ?? false,
+        });
+      }
+    }
+  }
+
+  return {
+    ...content,
+    days: content.days.map((day) => ({
+      ...day,
+      items: day.items.map((item) => {
+        if (item.type !== "attraction") return item;
+        const match = known.get(item.place.toLowerCase());
+        if (!match) return item;
+        return {
+          ...item,
+          placeId: match.placeId,
+          reviewsCount: match.reviewsCount,
+          rating: match.rating,
+          source: match.source,
+          generic: match.generic,
+        };
+      }),
+    })),
+  };
 }

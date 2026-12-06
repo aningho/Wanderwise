@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { planPlaceSchema } from "@/lib/schemas/plan";
 import {
   ACCOMMODATION,
   ADVENTURE_LEVELS,
@@ -140,6 +141,12 @@ export const planRequestSchema = z
     request: tripRequestSchema,
     destination: destinationChoiceSchema.optional(),
     budgetStyle: z.enum(BUDGET_STYLES).optional(),
+    reusePlan: z
+      .object({
+        placePool: z.array(planPlaceSchema).max(60).optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
