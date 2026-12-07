@@ -1,5 +1,8 @@
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
+import { estimateMinutesLabel } from "@/lib/routing/timeline";
 import type { Money, TripPlan } from "@/lib/schemas/plan";
+
+export const travelMinutesLabel = estimateMinutesLabel;
 
 export function safeHttpUrl(url: string): string | null {
   try {
@@ -47,6 +50,10 @@ export function planToText(plan: TripPlan): string {
   for (const day of plan.days) {
     lines.push(`DAY ${day.day}${day.date ? ` · ${formatDate(day.date)}` : ""} — ${day.title}`);
     for (const item of day.items) {
+      if (item.type === "travel") {
+        lines.push(`   ↳ Drive ≈ ${travelMinutesLabel(item.minutes ?? 0)}`);
+        continue;
+      }
       lines.push(
         `  ${item.startTime}–${item.endTime} ${item.place} (${item.type}) — ${moneyLabel(item.cost, true)}, ${item.cost.kind}`,
       );
@@ -54,6 +61,9 @@ export function planToText(plan: TripPlan): string {
       if (item.travelTimeToNext) {
         lines.push(`    Next: ${item.travelTimeToNext}${item.transportMode ? ` by ${item.transportMode}` : ""}`);
       }
+    }
+    if (typeof day.dayTravelMinutes === "number" && day.dayTravelMinutes > 0) {
+      lines.push(`  Driving today: ≈ ${travelMinutesLabel(day.dayTravelMinutes)}`);
     }
     lines.push("");
   }

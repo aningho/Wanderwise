@@ -53,6 +53,7 @@ function realExtra(kind: ExtraKind, reason: string, place: PlacePoolItem): Resol
       generic: false,
     },
     generic: false,
+    location: place.location,
   };
 }
 

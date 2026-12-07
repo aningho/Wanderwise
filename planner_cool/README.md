@@ -50,6 +50,22 @@ PLACES_MIN_RATING=4.0
 PLACES_MIN_REVIEWS=20
 PLACES_CACHE_SECONDS=0
 
+# OSRM driving-time matrix (all optional). The public demo server is light-use only.
+OSRM_BASE_URL=https://router.project-osrm.org
+OSRM_PROFILE=driving
+OSRM_USER_AGENT=WanderWise/1.0
+OSRM_TIMEOUT_MS=8000
+ROUTING_TIME_FACTOR=1.35
+ROUTING_HOP_BUFFER_MIN=5
+ROUTING_MAX_STOPS=24
+ROUTING_MAX_RADIUS_KM=60
+ROUTING_DAYTRIP_MINUTES=90
+ROUTING_PRIORITY_WEIGHT=4
+ROUTING_MAX_PASSES=30
+ROUTING_OPTIMIZER_BUDGET_MS=250
+ROUTING_TOTAL_BUDGET_MS=6000
+ROUTING_CACHE_SECONDS=86400
+
 NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-or-publishable-key
 
@@ -73,6 +89,12 @@ decides how many places each day should visit and then builds the itinerary only
 returned places. See [`docs/PLACES.md`](docs/PLACES.md) for the request budget, fallback,
 privacy/attribution decisions and the manual probe script. Without a
 `GOOGLE_PLACES_API_KEY`, the plan still generates through the AI fallback.
+
+Driving times between the chosen places come from an **OSRM Table** request. The optimiser
+groups nearby places into days and orders each day to minimise driving, and the planner shows a
+travel block between consecutive stops. See [`docs/ROUTING.md`](docs/ROUTING.md) for the
+algorithm, the estimate fallback and the configuration. Point `OSRM_BASE_URL` at a self-hosted
+or paid OSRM-compatible server for real traffic; the public demo server is light-use only.
 
 ### AI layer
 

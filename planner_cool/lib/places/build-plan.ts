@@ -1,5 +1,4 @@
 import { placesConfig } from "@/lib/places/env";
-import { assignPlacesToDays } from "@/lib/places/assign";
 import { cleanPlaces, mergeIntoPool } from "@/lib/places/clean";
 import {
   extrasQueryFor,
@@ -180,19 +179,28 @@ export function buildPlannedDays(
   pool: PlacePoolItem[],
   extras: Map<number, ResolvedExtra[]>,
 ): { days: PlannedDay[]; used: PlacePoolItem[]; backups: PlacePoolItem[] } {
-  const assignment = assignPlacesToDays({
-    pool,
-    quotas: shape.days.map((day) => ({ day: day.day, touristPlaces: day.touristPlaces })),
+  const quotas = shape.days.map((day) => ({ day: day.day, touristPlaces: Math.max(0, day.touristPlaces) }));
+  const ranked = [...pool]
+    .sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER))
+    .slice(0, quotas.reduce((sum, quota) => sum + quota.touristPlaces, 0));
+
+  const leftover = ranked.slice();
+  const days: PlannedDay[] = shape.days.map((day) => {
+    const places = leftover.splice(0, Math.max(0, day.touristPlaces));
+    return {
+      day: day.day,
+      availability: day.availability,
+      places,
+      extras: extras.get(day.day) ?? [],
+    };
   });
 
-  const days = shape.days.map((day) => ({
-    day: day.day,
-    availability: day.availability,
-    places: assignment.days.find((candidate) => candidate.day === day.day)?.places ?? [],
-    extras: extras.get(day.day) ?? [],
-  }));
+  const usedIds = new Set(days.flatMap((day) => day.places.map((place) => place.placeId)));
+  const backups = pool
+    .filter((place) => !usedIds.has(place.placeId))
+    .sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER));
 
-  return { days, used: assignment.used, backups: assignment.backups };
+  return { days, used: days.flatMap((day) => day.places), backups };
 }
 
 export async function collectPlaces(input: CollectInput): Promise<BuiltPlaceDays> {

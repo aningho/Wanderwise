@@ -46,6 +46,12 @@
   --accent-soft: #ffe9d2;
   --accent-soft-rgb: 255 233 210;
 
+  /* Travel blocks: a lagoon tint, distinct from sun, sky, coral and paper. */
+  --travel: #d8ece4;
+  --travel-rgb: 216 236 228;
+  --travel-foreground: #0b3f3b;
+  --travel-foreground-rgb: 11 63 59;
+
   /* Fluid display scale from the brief. */
   --fs-mega: clamp(4rem, 15vw, 15rem);
   --fs-h1: clamp(3rem, 9vw, 8.5rem);

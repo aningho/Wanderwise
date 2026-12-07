@@ -6,6 +6,7 @@ import {
   BedDouble,
   Bus,
   CalendarDays,
+  Car,
   Clock,
   Coffee,
   Lightbulb,
@@ -20,12 +21,15 @@ import type { LucideIcon } from "lucide-react";
 
 import { formatDate } from "@/lib/dates";
 import { moneyLabel } from "@/lib/format";
+import { rebuildDayWithStoredMatrix } from "@/lib/routing/integrate";
+import { planMatrixFrom } from "@/lib/routing/matrix";
+import { estimateMinutesLabel } from "@/lib/routing/timeline";
 import type { ItineraryItem, TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
 
 const typeMeta: Record<
-  ItineraryItem["type"],
+  Exclude<ItineraryItem["type"], "travel">,
   { label: string; icon: LucideIcon; className: string }
 > = {
   attraction: {
@@ -88,6 +92,30 @@ function itemTags(item: ItineraryItem): string[] {
   return tags;
 }
 
+function TravelRow({ item }: { item: ItineraryItem }) {
+  const minutes = item.minutes ?? 0;
+  const estimated = item.travelSource === "estimate";
+  return (
+    <li className="relative">
+      <div className="ml-[80px] flex items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="h-6 w-0 border-l-2 border-dashed border-ink/35"
+        />
+        <div className="flex min-h-[36px] flex-1 items-center gap-1.5 rounded-full border border-ink/20 bg-travel px-2.5 py-1 text-[10px] font-semibold text-travel-foreground">
+          <Car className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="tabular-nums">≈ {estimateMinutesLabel(minutes)} drive</span>
+          {estimated ? (
+            <span className="rounded-full border border-ink/20 bg-card px-1.5 py-0.5 text-[9px] font-semibold text-muted">
+              estimate
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </li>
+  );
+}
+
 function ItemRow({
   item,
   dayNumber,
@@ -110,7 +138,8 @@ function ItemRow({
   const [editing, setEditing] = useState(false);
   const [start, setStart] = useState(item.startTime);
   const [end, setEnd] = useState(item.endTime);
-  const meta = typeMeta[item.type];
+  const meta = item.type === "travel" ? null : typeMeta[item.type];
+  if (!meta) return <TravelRow item={item} />;
   const Icon = meta.icon;
   const tags = itemTags(item);
 
@@ -317,9 +346,17 @@ export function DaySection({
     if (!day) return;
     const next: TripPlan = {
       ...plan,
-      days: plan.days.map((item) =>
-        item.day === day.day ? { ...item, items: update(item.items) } : item,
-      ),
+      days: plan.days.map((item) => {
+        if (item.day !== day.day) return item;
+        const rebuilt = rebuildDayWithStoredMatrix({
+          day: { ...item, items: update(item.items) },
+          matrix: plan.routing
+            ? planMatrixFrom(plan.routing.matrix, plan.routing.source, plan.routing.timeFactor)
+            : null,
+          source: plan.routing?.source ?? "estimate",
+        });
+        return rebuilt;
+      }),
     };
     onPlanChange(syncMapPins(next));
   }
@@ -421,12 +458,18 @@ export function DaySection({
                 </h3>
                 <p className="mt-0.5 text-xs text-muted">{printDay.summary}</p>
                 <ul className="mt-1.5 space-y-0.5">
-                  {printDay.items.map((printItem) => (
-                    <li key={printItem.id} className="text-xs text-ink">
-                      {printItem.startTime}–{printItem.endTime} · {printItem.place} ·{" "}
-                      {moneyLabel(printItem.cost, true)} ({printItem.cost.kind})
-                    </li>
-                  ))}
+                  {printDay.items.map((printItem) =>
+                    printItem.type === "travel" ? (
+                      <li key={printItem.id} className="pl-4 text-xs text-ink">
+                        ↳ Drive ≈ {estimateMinutesLabel(printItem.minutes ?? 0)}
+                      </li>
+                    ) : (
+                      <li key={printItem.id} className="text-xs text-ink">
+                        {printItem.startTime}–{printItem.endTime} · {printItem.place} ·{" "}
+                        {moneyLabel(printItem.cost, true)} ({printItem.cost.kind})
+                      </li>
+                    ),
+                  )}
                 </ul>
               </div>
             ))}
@@ -477,10 +520,18 @@ export function DaySection({
                   <h3 className="text-base font-bold text-ink">{day.title}</h3>
                   <p className="mt-0.5 text-xs leading-relaxed text-muted">{day.summary}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full border border-ink/20 bg-card px-2 py-1 text-[10px] text-muted">
-                  <Clock className="h-3 w-3" aria-hidden="true" />
-                  {day.items.length} stops
-                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {typeof day.dayTravelMinutes === "number" && day.dayTravelMinutes > 0 ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-ink/20 bg-travel px-2 py-1 text-[10px] font-semibold text-travel-foreground">
+                      <Car className="h-3 w-3" aria-hidden="true" />
+                      Driving today: ≈ {estimateMinutesLabel(day.dayTravelMinutes)}
+                    </span>
+                  ) : null}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-ink/20 bg-card px-2 py-1 text-[10px] text-muted">
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                    {day.items.filter((item) => item.type !== "travel").length} stops
+                  </span>
+                </div>
               </div>
 
               <ol className="relative space-y-2.5 pl-3 before:absolute before:bottom-3 before:left-0 before:top-3 before:w-0.5 before:bg-ink/20">
@@ -521,6 +572,11 @@ export function DaySection({
               {plan.placesFallback === "partial"
                 ? "Some places were suggested by AI because Google Places did not return enough results."
                 : "Google Places was unavailable for this trip, so these places were suggested by AI."}
+            </p>
+          ) : null}
+          {plan.routing && plan.routing.source !== "estimate" ? (
+            <p className="mt-1.5 text-[10px] leading-relaxed text-muted">
+              Drive times estimated with OSRM and OpenStreetMap data (© OpenStreetMap contributors).
             </p>
           ) : null}
         </>

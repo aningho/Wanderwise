@@ -47,6 +47,7 @@ export type ResolvedExtra = {
   name: string;
   place: PublicPlace | null;
   generic: boolean;
+  location?: LocationPoint;
 };
 
 export type AssignedDay = {

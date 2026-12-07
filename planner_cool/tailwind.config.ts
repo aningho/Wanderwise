@@ -25,6 +25,10 @@ const config: Config = {
         lagoon: "rgb(var(--lagoon-rgb) / <alpha-value>)",
         sun: "rgb(var(--sun-rgb) / <alpha-value>)",
         sky: "rgb(var(--sky-rgb) / <alpha-value>)",
+        travel: {
+          DEFAULT: "rgb(var(--travel-rgb) / <alpha-value>)",
+          foreground: "rgb(var(--travel-foreground-rgb) / <alpha-value>)",
+        },
 
         primary: {
           DEFAULT: "rgb(var(--coral-rgb) / <alpha-value>)",

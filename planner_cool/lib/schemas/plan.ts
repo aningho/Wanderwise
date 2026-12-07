@@ -52,12 +52,14 @@ export const planPlaceSchema = z.object({
 export type PlanPlace = z.infer<typeof planPlaceSchema>;
 export type PlaceSource = z.infer<typeof placeSourceSchema>;
 
+export const travelSourceSchema = z.enum(["osrm", "estimate"]);
+
 export const itineraryItemSchema = z.object({
   id: z.string(),
   startTime: z.string(),
   endTime: z.string(),
   place: z.string(),
-  type: z.enum(["attraction", "food", "stay", "transport", "rest"]),
+  type: z.enum(["attraction", "food", "stay", "transport", "rest", "travel"]),
   lat: nullableNumber,
   lng: nullableNumber,
   travelTimeToNext: nullableString,
@@ -71,7 +73,25 @@ export const itineraryItemSchema = z.object({
   reviewsCount: z.number().int().nullable().optional(),
   rating: z.number().nullable().optional(),
   source: placeSourceSchema.optional(),
+  orderIndex: z.number().int().optional(),
+  fromId: z.string().optional(),
+  toId: z.string().optional(),
+  minutes: z.number().optional(),
+  mode: z.enum(["drive"]).optional(),
+  travelSource: travelSourceSchema.optional(),
 });
+
+export const routingSchema = z.object({
+  source: z.enum(["osrm", "mixed", "estimate"]),
+  timeFactor: z.number(),
+  matrix: z.object({
+    ids: z.array(z.string()),
+    minutes: z.array(z.array(z.number())),
+  }),
+  generatedAt: z.string(),
+});
+
+export const itineraryItemTypeSchema = itineraryItemSchema.shape.type;
 
 export const dayPlanSchema = z.object({
   day: z.number().int(),
@@ -79,6 +99,7 @@ export const dayPlanSchema = z.object({
   title: z.string(),
   summary: z.string(),
   items: z.array(itineraryItemSchema),
+  dayTravelMinutes: z.number().optional(),
 });
 
 export const transportLegSchema = z.object({
@@ -224,6 +245,7 @@ export const tripPlanContentSchema = z.object({
 export const tripPlanSchema = tripPlanContentSchema.extend({
   id: z.string(),
   createdAt: z.string(),
+  routing: routingSchema.optional(),
 });
 
 export type Money = z.infer<typeof moneySchema>;

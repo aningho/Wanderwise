@@ -2,6 +2,46 @@
 
 These are the choices I made where the brief left room. Change any of them freely.
 
+## Change request: driving-time routing
+
+Full detail is in [`ROUTING.md`](ROUTING.md). The assumptions worth knowing:
+
+- **The old haversine assignment is gone.** `lib/places/assign.ts` (seed a day with the
+  highest-ranked place, then add the nearest ones) is deleted. `lib/routing` now decides which
+  places share a day, using real driving time. `buildPlannedDays` remains only as the
+  shape→quota scaffold that routing then re-partitions.
+- **Routing runs on the planned pool, before Gemini.** The OSRM matrix is built for the places
+  that will actually be in the plan, so the itinerary call receives ordered stops and real
+  travel minutes instead of inventing them. Coordinates never leave the server.
+- **The matrix is a post-step, not a rewrite of the places step.** `applyDayRouting` takes the
+  planned days, selects and clusters their coordinates, and returns re-grouped planned days.
+  This kept the Places pipeline (requests, extras, fallback) untouched and testable.
+- **Extras with real coordinates are locked to their day.** A sunrise extra is pinned first,
+  a sunset or nightlife extra last, and both keep the day the shape step gave them. They do
+  not consume the day's tourist quota.
+- **The optimiser objective uses `score × dayIndex`, not `(1 − score)`.** The better a place
+  is, the more it costs to push it to a later day, which is what "best places earlier" means.
+- **A day is never re-ordered across a locked stop.** If a day holds a locked extra, it is
+  excluded from the "highest-priority full day first" shuffle, so the extra cannot move.
+- **Pinned and locked stops are never swapped or dropped.** The swap move and the drop rule
+  both skip them, so a sunrise or sunset can never be removed by optimisation.
+- **The travel colour is a new token.** `--travel` / `--travel-foreground` are a lagoon tint
+  (`#d8ece4` on `#0b3f3b`, about 12:1 contrast) added to `app/globals.css` and mapped in
+  Tailwind. No hex value appears in the component.
+- **Travel blocks reuse the item schema with `type: "travel"`.** The existing `source` field
+  still means place provenance, so travel blocks carry `travelSource` (`osrm`/`estimate`)
+  instead. Old plans without travel items validate unchanged.
+- **The `routing` record is on the final plan only.** `tripPlanContentSchema` (the AI output
+  schema) has no `routing` field, so the model can never invent a matrix. `tripPlanSchema`
+  adds it as optional.
+- **The client recomputes edits from the stored matrix.** Removing a place or changing its
+  time rebuilds the day's travel blocks from `plan.routing.matrix`, keyed by place ID, with no
+  network call. Swapped-in backups have no coordinates, so their neighbours fall back to the
+  model's rough estimate.
+- **OSRM failure is invisible to the user.** Any 4xx, 429, timeout, bad shape or missing key
+  produces the haversine estimate matrix, the plan still ships, and the travel blocks show the
+  "estimate" tag. The attribution line is hidden when the whole matrix is estimated.
+
 ## Change request: Google Places for real names
 
 Full behaviour is documented in [`PLACES.md`](PLACES.md). The assumptions worth knowing:

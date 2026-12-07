@@ -24,7 +24,11 @@ import {
 import { ARRIVAL_DEPARTURE_CAPACITY, capacityForDay } from "@/lib/places/request-plan";
 import { generateTripShape } from "@/lib/places/shape";
 import type { PlannedDay, PlacePoolItem, TripShape } from "@/lib/places/types";
-import { tripPlanContentSchema, tripPlanSchema, type TripPlan } from "@/lib/schemas/plan";
+import { applyDayRouting, type DayRoutingOutcome } from "@/lib/routing/day-routing";
+import { applyRoutingToDays } from "@/lib/routing/integrate";
+import { openingWindowFor, routingConfig } from "@/lib/routing/config";
+import type { LatLng } from "@/lib/routing/types";
+import { tripPlanContentSchema, tripPlanSchema, type TripPlan, type TripPlanContent } from "@/lib/schemas/plan";
 import { planRequestSchema } from "@/lib/schemas/tripRequest";
 
 export const runtime = "nodejs";
@@ -40,9 +44,33 @@ Return the whole corrected plan JSON in the same schema. No markdown, no comment
 const PLACE_BACKED_RULES = `
 PLACE-BACKED MODE. The input's googlePlaces block lists the tourist places the application already
 chose from Google Places. Use ONLY those names for tourist stops, each exactly once, on the day it
-is listed. Do not add any other tourist place and do not rename one. An extra with generic=true has
-no real business name: keep its wording and mark it a generic suggestion. Any nightlife item must
-include: Entry needs ID. Legal drinking age differs by state.`;
+is listed. Do not add any other tourist place and do not rename one. The order of each day's
+touristPlaces array is already optimised for driving time: keep that order exactly. Any
+travelMinutes entry is a real driving estimate between two consecutive stops, in minutes: use
+those minutes as given and never invent, change or remove a travel time. Do not write coordinates,
+distances or route descriptions. An extra with generic=true has no real business name: keep its
+wording and mark it a generic suggestion. Any nightlife item must include: Entry needs ID. Legal
+drinking age differs by state.`;
+
+function travelMinutesForDay(
+  day: PlannedDay,
+  coordById: Map<string, LatLng>,
+  matrix: { ids: string[]; size: number; t: Float32Array } | null,
+): { from: string; to: string; minutes: number }[] {
+  if (!matrix) return [];
+  const stops = day.places.filter((place) => coordById.has(place.placeId));
+  const hops: { from: string; to: string; minutes: number }[] = [];
+  for (let index = 0; index + 1 < stops.length; index += 1) {
+    const from = matrix.ids.indexOf(stops[index].placeId);
+    const to = matrix.ids.indexOf(stops[index + 1].placeId);
+    if (from < 0 || to < 0) continue;
+    const minutes = Math.round(matrix.t[from * matrix.size + to]);
+    if (Number.isFinite(minutes) && minutes > 0) {
+      hops.push({ from: stops[index].placeId, to: stops[index + 1].placeId, minutes });
+    }
+  }
+  return hops;
+}
 
 function nightlifeRequested(request: {
   interests?: string[];
@@ -53,6 +81,13 @@ function nightlifeRequested(request: {
   return /\b(party|parties|bar|bars|pub|pubs|club|clubs|nightlife|clubbing|friends?|couple|honeymoon|bachelore?tte)\b/i.test(
     `${request.specialInterests ?? ""} ${request.uniqueTrip ?? ""}`,
   );
+}
+
+function startMinutesFor(availability: "full" | "arrival" | "departure", pace: string): number {
+  if (availability === "arrival") return 11 * 60;
+  if (pace === "Relaxed") return 9 * 60;
+  if (pace === "Packed") return 7 * 60 + 30;
+  return 8 * 60 + 30;
 }
 
 export async function POST(request: Request) {
@@ -92,6 +127,7 @@ export async function POST(request: Request) {
     let requestsUsed = 0;
     let fallback: "none" | "partial" | "full" = "none";
     let shapeNotes: string | null = null;
+    let shapeDays: TripShape["days"] = [];
 
     const reusePool = parsed.data.reusePlan?.placePool ?? [];
     const reusable = destination && reusePool.length >= targets.days;
@@ -130,6 +166,7 @@ export async function POST(request: Request) {
       }
       const planned = buildPlannedDays(reuseShape, pool, new Map());
       plannedDays = planned.days;
+      shapeDays = reuseShape.days;
       backups = planned.backups;
       fallback = "none";
     } else if (destination) {
@@ -157,6 +194,7 @@ export async function POST(request: Request) {
         fetchTouristFirstPage(collectBase),
       ]);
       shapeNotes = shapeResult.usedFallback ? shapeResult.notes : null;
+      shapeDays = shapeResult.shape.days;
 
       const built = await collectPlaces({
         ...collectBase,
@@ -181,11 +219,67 @@ export async function POST(request: Request) {
 
     const hasRealPlaces = plannedDays.some((day) => day.places.length > 0);
     const googleAttempted = requestsUsed > 0;
+
+    const routingStartedAt = Date.now();
+    const routingOutcome = hasRealPlaces
+      ? await applyDayRouting({
+          planned: plannedDays,
+          shape: plannedDays.map((day) => {
+            const shaped = shapeDays.find((candidate) => candidate.day === day.day);
+            return {
+              day: day.day,
+              availability: day.availability,
+              touristPlaces: shaped?.touristPlaces ?? day.places.length,
+              startMinutes: startMinutesFor(day.availability, targets.pace),
+            };
+          }),
+          interests: tripRequest.interests ?? [],
+          pace: targets.pace,
+        })
+      : null;
+
+    if (routingOutcome) {
+      plannedDays = routingOutcome.days;
+
+      const placedIds = new Set(
+        plannedDays.flatMap((day) => [
+          ...day.places.map((place) => place.placeId),
+          ...day.extras.flatMap((extra) => (extra.place ? [extra.place.placeId] : [])),
+        ]),
+      );
+      const droppedIds = new Set(routingOutcome.dropped.map((place) => place.id));
+
+      const seenBackups = new Set<string>();
+      backups = backups
+        .filter((place) => {
+          if (placedIds.has(place.placeId) || seenBackups.has(place.placeId)) return false;
+          seenBackups.add(place.placeId);
+          return true;
+        })
+        .sort((a, b) => {
+          const aDropped = droppedIds.has(a.placeId) ? 0 : 1;
+          const bDropped = droppedIds.has(b.placeId) ? 0 : 1;
+          if (aDropped !== bDropped) return aDropped - bDropped;
+          return (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER);
+        })
+        .slice(0, 12);
+
+      const routingLog = routingOutcome.log;
+      console.info(
+        `[routing] n=${routingLog.n} days=${routingLog.days} osrm=${routingLog.source} matrixMs=${routingLog.matrixMs} optMs=${routingLog.optMs} travelTotal=${routingLog.travelTotal} totalMs=${Date.now() - routingStartedAt}`,
+      );
+    }
+
     const googleBlock = hasRealPlaces
       ? {
           requirement:
-            "Use only these places for tourist stops on the matching day. Do not add or rename any tourist place.",
-          days: plannedDays.map(placePayloadFor),
+            "Use only these places for tourist stops on the matching day. Keep the given order of each day's touristPlaces exactly. Do not add or rename any tourist place.",
+          days: plannedDays.map((day) => ({
+            ...placePayloadFor(day),
+            travelMinutes: routingOutcome?.coordById
+              ? travelMinutesForDay(day, routingOutcome.coordById, routingOutcome.matrix)
+              : [],
+          })),
           backups: publicBackups(backups).slice(0, 8),
         }
       : null;
@@ -302,25 +396,36 @@ generic suggestion. Prefer meals, rest and neighbourhood walks over named sights
       safety: { ...repairedChecked.content.safety, sources: base.sources },
     });
 
-    const usedPlaces = collectPlanPlaces(finalContent);
+    const routed = routingOutcome?.matrix && routingOutcome.routing
+      ? finalizeRouting({
+          content: finalContent,
+          routingOutcome,
+          plannedDays,
+          pace: targets.pace,
+          config: routingConfig(),
+        })
+      : { content: finalContent, travelTotal: 0 };
+
+    const usedPlaces = collectPlanPlaces(routed.content);
 
     if (process.env.NODE_ENV !== "production") {
-      const report = validateTripCounts(finalContent, targets);
+      const report = validateTripCounts(routed.content, targets);
       console.info(
         `[WanderWise plan] food=${report.totalFood}/${report.foodTarget} sights=${report.totalSights} gaps=${gapInstructions(report).length} repaired=${repaired.repairedByModel}`,
       );
     }
 
     const plan: TripPlan = tripPlanSchema.parse({
-      ...finalContent,
+      ...routed.content,
       id: randomUUID(),
       createdAt: new Date().toISOString(),
       placePool: publicBackups(backups),
       placeSources: countPlaceSources(usedPlaces),
       placesRequestsUsed: requestsUsed,
       placesFallback: hasRealPlaces ? fallback : googleBlock ? fallback : "none",
+      routing: routingOutcome?.routing ?? undefined,
       assumptions: [
-        ...finalContent.assumptions,
+        ...routed.content.assumptions,
         ...(shapeNotes ? [shapeNotes] : []),
         ...(googleBlock && fallback !== "none"
           ? [fallbackNote(fallback) ?? "Some places were suggested by AI."]
@@ -347,4 +452,54 @@ function mergePlannedDays(primary: PlannedDay[], secondary: PlannedDay[]): Plann
     if (!extra) return day;
     return { ...day, places: [...day.places, ...extra.places] };
   });
+}
+
+function finalizeRouting(input: {
+  content: TripPlanContent;
+  routingOutcome: DayRoutingOutcome;
+  plannedDays: PlannedDay[];
+  pace: string;
+  config: ReturnType<typeof routingConfig>;
+}): { content: TripPlanContent; travelTotal: number } {
+  const { routingOutcome, content } = input;
+  const matrix = routingOutcome.matrix;
+  const routing = routingOutcome.routing;
+  if (!matrix || !routing) return { content, travelTotal: 0 };
+
+  const coordById = new Map<string, LatLng>();
+  const openingHours = new Map<string, { opensAt: number | null; closesAt: number | null }>();
+  const startMinutes = new Map<number, number>();
+
+  for (const day of input.plannedDays) {
+    for (const place of day.places) {
+      if (place.location) coordById.set(place.placeId, place.location);
+      openingHours.set(place.placeId, openingWindowFor(place.openingHours));
+    }
+    for (const extra of day.extras) {
+      if (extra.place && extra.location) coordById.set(extra.place.placeId, extra.location);
+    }
+    const shaped = routingOutcome.optimised.find((candidate) => candidate.dayIndex === day.day - 1);
+    startMinutes.set(
+      day.day,
+      shaped?.startMinutes ?? startMinutesFor(day.availability, input.pace),
+    );
+  }
+
+  const result = applyRoutingToDays({
+    days: content.days,
+    optimised: routingOutcome.optimised,
+    matrix,
+    matrixSource: matrix.source,
+    coordById,
+    openingHours,
+    startMinutes,
+  });
+
+  return {
+    content: {
+      ...content,
+      days: result.days,
+    },
+    travelTotal: result.travelTotal,
+  };
 }
