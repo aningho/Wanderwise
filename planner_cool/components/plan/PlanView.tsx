@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 
-import { runDiscover, runPlan, runWhatIf, surpriseRequest } from "@/lib/client/api";
+import { runDiscover, runEnhance, runPlan, runWhatIf, surpriseRequest } from "@/lib/client/api";
 import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
@@ -100,11 +100,14 @@ export function PlanView({
   const router = useRouter();
   const [changed, setChanged] = useState<string[]>([]);
   const [whatIfNotes, setWhatIfNotes] = useState("");
-  const [actionLoading, setActionLoading] = useState<"regenerate" | "another" | null>(null);
+  const [actionLoading, setActionLoading] = useState<"regenerate" | "another" | "enhance" | null>(
+    null,
+  );
   const [actionError, setActionError] = useState("");
   const [quickLoading, setQuickLoading] = useState(false);
   const [quickError, setQuickError] = useState("");
   const [copyNotice, setCopyNotice] = useState("");
+  const [enhanceNotice, setEnhanceNotice] = useState("");
   const actionController = useRef<AbortController | null>(null);
   const quickController = useRef<AbortController | null>(null);
 
@@ -168,6 +171,27 @@ export function PlanView({
       setWhatIfNotes("Plan regenerated with a fresh set of estimates. Previous edits were replaced.");
     } catch (caught) {
       if (controller.signal.aborted) setActionError("Regeneration cancelled.");
+      else setActionError(errorMessage(caught));
+    } finally {
+      setActionLoading(null);
+      actionController.current = null;
+    }
+  }
+
+  async function enhanceDescriptions() {
+    if (actionLoading) return;
+    setActionError("");
+    setEnhanceNotice("");
+    setActionLoading("enhance");
+    const controller = new AbortController();
+    actionController.current = controller;
+
+    try {
+      const response = await runEnhance(plan, trip.request, controller.signal);
+      setEnhanceNotice(response.note);
+      if (response.enhanced) onPlanChange(response.plan);
+    } catch (caught) {
+      if (controller.signal.aborted) setActionError("Enhancement cancelled.");
       else setActionError(errorMessage(caught));
     } finally {
       setActionLoading(null);
@@ -255,6 +279,29 @@ export function PlanView({
         </div>
       ) : null}
 
+      {plan.degraded ? (
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-ink/30 bg-sun/50 px-4 py-3 text-xs text-ink">
+          <p>
+            Descriptions are simplified right now. The places, order and travel times are real.
+          </p>
+          <div className="flex items-center gap-2">
+            {enhanceNotice ? <span className="text-muted">{enhanceNotice}</span> : null}
+            <button
+              type="button"
+              onClick={enhanceDescriptions}
+              disabled={actionLoading !== null}
+              className="btn-secondary text-xs"
+            >
+              <Sparkles
+                className={cn("h-3.5 w-3.5 text-accent", actionLoading === "enhance" && "animate-pulse")}
+                aria-hidden="true"
+              />
+              Enhance descriptions
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link href="/trips" className="btn-secondary text-xs">
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -306,6 +353,18 @@ export function PlanView({
             <button type="button" onClick={regenerate} disabled={actionLoading !== null} className="btn-secondary text-xs">
               <RefreshCw className={cn("h-3.5 w-3.5 text-accent", actionLoading === "regenerate" && "animate-spin")} aria-hidden="true" />
               Regenerate
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                // Scroll to the live sections; each loads on demand and they
+                // share one combined request.
+                document.getElementById("stay")?.scrollIntoView({ behavior: "smooth" });
+              }}
+              className="btn-secondary text-xs"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+              Live details
             </button>
             <button type="button" onClick={onSave} className="btn-primary px-3 py-2.5 text-xs">
               <BookmarkPlus className="h-3.5 w-3.5" aria-hidden="true" />

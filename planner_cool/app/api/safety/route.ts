@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { apiErrorResponse, applyRateLimit, NO_STORE, readJsonBody, validationError } from "@/lib/api";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
+import { isMockMode } from "@/lib/ai/gemini";
 import { SAFETY_PROMPT } from "@/lib/ai/prompts/safety";
 import { researchForSafety } from "@/lib/ai/research";
 import { generateMockSafety } from "@/lib/mock/safety";
+import { callLLM } from "@/lib/llm/gateway";
 import { safetyReportSchema } from "@/lib/schemas/plan";
 import { safetyRequestSchema } from "@/lib/schemas/tripRequest";
 
@@ -33,17 +34,27 @@ export async function POST(request: Request) {
 
   try {
     const research = await researchForSafety(destination, startDate);
-    const ai = await generateStructured({
+    const ai = await callLLM({
+      task: "safety",
       schema: safetyReportSchema,
       systemPrompt: SAFETY_PROMPT,
       payload: { destination, startDate: startDate ?? null, endDate: endDate ?? null },
-      research,
+      maxOutputTokens: 3_072,
     });
+
+    if (ai.degraded) {
+      return NextResponse.json(
+        {
+          error: "Safety details are unavailable right now. Please try again in a few minutes.",
+        },
+        { status: 503, headers: NO_STORE },
+      );
+    }
 
     const report = {
       ...ai.data,
       // Do not trust model-added links; Tavily's results are the source list.
-      sources: ai.sources,
+      sources: research?.sources ?? [],
     };
 
     return NextResponse.json(

@@ -22,6 +22,7 @@ import { safeHttpUrl, sourceHost } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import type {
+  CombinedEnrichmentResult,
   EnrichmentRequest,
   FoodPlace,
   FoodResult,
@@ -31,7 +32,7 @@ import type {
   TransportOption,
   TransportResult,
 } from "@/lib/schemas/enrichment";
-import { enrichmentRequestFor, runFood, runHotels, runTransport } from "@/lib/client/enrichment";
+import { enrichmentRequestFor, runAllEnrichment } from "@/lib/client/enrichment";
 import { hotelListingUrl } from "@/lib/client/hotel-links";
 import { errorMessage } from "@/lib/utils";
 import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
@@ -43,49 +44,72 @@ type EnrichState<T> = {
   error: string;
   data: T | null;
   retry: () => void;
+  /** Load on demand. Nothing is fetched until the traveller asks for it. */
+  load: () => void;
+  /** True once a load has been started, so the UI can show a prompt instead. */
+  started: boolean;
 };
 
-function useEnrichment<T>(kind: string, input: EnrichmentRequest): EnrichState<T> {
+/**
+ * Client-side sharing of the combined enrichment request.
+ *
+ * Hotels, transport and food used to fire three Gemini calls as soon as a plan
+ * page rendered. They now load only on an explicit action, and all three
+ * sections share ONE request: the first section to load fills the others.
+ */
+const combinedRequests = new Map<string, Promise<CombinedEnrichmentResult>>();
+
+function sharedCombined(input: EnrichmentRequest): Promise<CombinedEnrichmentResult> {
+  const key = JSON.stringify(input);
+  const existing = combinedRequests.get(key);
+  if (existing) return existing;
+  const promise = runAllEnrichment(input).finally(() => {
+    // Keep the resolved value for the other sections on this page, but let a
+    // later page visit ask again (the server cache makes that free).
+    setTimeout(() => combinedRequests.delete(key), 15_000);
+  });
+  combinedRequests.set(key, promise);
+  return promise;
+}
+
+function sectionOf<T>(
+  kind: "hotels" | "transport" | "food",
+  all: CombinedEnrichmentResult,
+): T {
+  if (kind === "hotels") return all.hotels as T;
+  if (kind === "transport") return all.transport as T;
+  return all.food as T;
+}
+
+function useEnrichment<T>(
+  kind: "hotels" | "transport" | "food",
+  input: EnrichmentRequest,
+): EnrichState<T> {
   const body = JSON.stringify(input);
   const [state, setState] = useState<{ loading: boolean; error: string; data: T | null }>({
-    loading: true,
+    loading: false,
     error: "",
     data: null,
   });
-  const [attempt, setAttempt] = useState(0);
+  const [started, setStarted] = useState(false);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    const parsed = JSON.parse(body) as EnrichmentRequest;
-    const load =
-      kind === "hotels" ? runHotels : kind === "transport" ? runTransport : runFood;
-
-    (load as (input: EnrichmentRequest, signal: AbortSignal) => Promise<T>)(
-      parsed,
-      controller.signal,
-    )
-      .then((data) => {
-        if (!active) return;
-        setState({ loading: false, error: "", data });
+  const start = () => {
+    setStarted(true);
+    setState((current) => ({ ...current, loading: true, error: "" }));
+    sharedCombined(JSON.parse(body) as EnrichmentRequest)
+      .then((all) => {
+        setState({ loading: false, error: "", data: sectionOf<T>(kind, all) });
       })
       .catch((error) => {
-        if (!active || controller.signal.aborted) return;
         setState({ loading: false, error: errorMessage(error), data: null });
       });
-
-    return () => {
-      active = false;
-      controller.abort();
-    };
-  }, [kind, body, attempt]);
+  };
 
   return {
     ...state,
-    retry: () => {
-      setState((current) => ({ ...current, loading: true, error: "" }));
-      setAttempt((value) => value + 1);
-    },
+    started,
+    load: start,
+    retry: start,
   };
 }
 
@@ -141,6 +165,30 @@ function SectionMessage({
       <button type="button" onClick={onRetry} className="btn-secondary mt-3 text-[11px]">
         <RefreshCw className="h-3 w-3" aria-hidden="true" />
         Retry
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The prompt shown before anything is loaded. One tap loads hotels, transport
+ * and food together with a single model call.
+ */
+function LoadPrompt({
+  what,
+  onLoad,
+}: {
+  what: string;
+  onLoad: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border-2 border-dashed border-ink/25 bg-paper/60 p-4">
+      <p className="text-[11px] leading-relaxed text-muted">
+        {what} are loaded live when you ask, so a saved plan costs no requests.
+      </p>
+      <button type="button" onClick={onLoad} className="btn-secondary mt-2 text-[11px]">
+        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+        Load live details
       </button>
     </div>
   );
@@ -210,7 +258,10 @@ export function HotelsSection({
   onPlanChange: (plan: TripPlan) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry } = useEnrichment<HotelsResult>("hotels", input);
+  const { loading, error, data, retry, load, started } = useEnrichment<HotelsResult>(
+    "hotels",
+    input,
+  );
   const [tier, setTier] = useState<"Budget" | "Best value" | "Comfort">("Best value");
 
   const options = data?.options ?? [];
@@ -280,7 +331,9 @@ export function HotelsSection({
         ) : null
       }
     >
-      {loading ? (
+      {!started ? (
+        <LoadPrompt what="Live hotel options" onLoad={load} />
+      ) : loading ? (
         <div>
           <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
@@ -472,7 +525,10 @@ export function TransportDetailsSection({
   onPlanChange: (plan: TripPlan) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry } = useEnrichment<TransportResult>("transport", input);
+  const { loading, error, data, retry, load, started } = useEnrichment<TransportResult>(
+    "transport",
+    input,
+  );
   const [outboundKey, setOutboundKey] = useState<string | null>(null);
   const [returnKey, setReturnKey] = useState<string | null>(null);
 
@@ -542,11 +598,13 @@ export function TransportDetailsSection({
         ) : null
       }
     >
-      {loading ? (
+      {!started ? (
+        <LoadPrompt what="Live transport options" onLoad={load} />
+      ) : loading ? (
         <div>
           <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Finding transport options…
+            Comparing routes…
           </p>
           <SkeletonCards count={2} />
         </div>
@@ -800,7 +858,10 @@ export function FoodDetailsSection({
   onPlanChange: (plan: TripPlan) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry } = useEnrichment<FoodResult>("food", input);
+  const { loading, error, data, retry, load, started } = useEnrichment<FoodResult>(
+    "food",
+    input,
+  );
   const appliedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -880,11 +941,13 @@ export function FoodDetailsSection({
         </p>
       ) : null}
 
-      {loading ? (
+      {!started ? (
+        <LoadPrompt what="Live restaurant suggestions" onLoad={load} />
+      ) : loading ? (
         <div>
           <p className="mb-2 flex items-center gap-2 text-[11px] text-muted">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Finding food places…
+            Searching places to eat…
           </p>
           <SkeletonCards count={2} />
         </div>

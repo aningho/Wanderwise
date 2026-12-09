@@ -7,20 +7,18 @@ import {
   readJsonBody,
   validationError,
 } from "@/lib/api";
-import { researchForTransport } from "@/lib/ai/enrichment";
+import { runCombinedEnrichment } from "@/lib/ai/enrichment";
 import {
   allowedSourceUrls,
   bookingUrl,
   verifiedSourceName,
   verifiedUrl,
 } from "@/lib/ai/enrichmentUtils";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
-import { TRANSPORT_PROMPT } from "@/lib/ai/prompts/enrichment";
+import { isMockMode } from "@/lib/ai/gemini";
 import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
 import { todayISO } from "@/lib/dates";
 import {
   enrichmentRequestSchema,
-  transportContentSchema,
   type TransportResult,
 } from "@/lib/schemas/enrichment";
 
@@ -55,21 +53,16 @@ export async function POST(request: Request) {
   }
 
   try {
-    const research = await researchForTransport(parsed.data);
-    if (!research.results.length) {
+    // One Gemini call fills hotels, transport and food. The route still returns
+    // only its own section, so the three endpoints stay independent.
+    const combined = await runCombinedEnrichment(parsed.data);
+    if (!combined.data) {
       return unavailable("We couldn't find live transport options for this trip.");
     }
 
-    const ai = await generateStructured({
-      schema: transportContentSchema,
-      systemPrompt: TRANSPORT_PROMPT,
-      payload: parsed.data,
-      research,
-    });
+    const allowed = allowedSourceUrls(combined.sources);
 
-    const allowed = allowedSourceUrls(ai.sources);
-
-    const options = ai.data.options.slice(0, 12).map((option) => {
+    const options = combined.data.transport.options.slice(0, 12).map((option) => {
       const cheapestFare = option.fares
         .map((fare) => fare.price)
         .filter((price): price is number => typeof price === "number")
@@ -91,7 +84,7 @@ export async function POST(request: Request) {
 
     const result: TransportResult = {
       options,
-      sources: ai.sources,
+      sources: combined.sources,
       checkedAt: todayISO(),
       note: options.length
         ? "Prices seen on this date. Please confirm on the booking site before paying."

@@ -34,11 +34,14 @@ Add a local `.env.local` (copy `.env.example`). `.env.local` is gitignored.
 
 ```env
 GEMINI_API_KEY=...
-GEMINI_MODEL=gemini-3.5-flash-lite
-GEMINI_FALLBACK_MODEL=gemini-3.6-flash
+# One ordered model chain with per-model limits. See .env.example for all knobs.
+LLM_SAFETY_MARGIN=0.85
+LLM_MAX_CALLS_PER_PLAN=3
+LLM_USAGE_STORE=memory          # supabase in production, with the service role key
 TAVILY_API_KEY=...
 MOCK_AI=false
 NEXT_PUBLIC_APP_NAME=WanderWise
+# SUPABASE_SERVICE_ROLE_KEY=...  # shared LLM quota + cache; run supabase/llm.sql
 
 # Real tourist places from Google Places API (New). Server-only.
 GOOGLE_PLACES_API_KEY=
@@ -49,6 +52,7 @@ PLACES_DAILY_LIMIT=30
 PLACES_MIN_RATING=4.0
 PLACES_MIN_REVIEWS=20
 PLACES_CACHE_SECONDS=0
+PLACES_POOL_CACHE_HOURS=168
 
 # OSRM driving-time matrix (all optional). The public demo server is light-use only.
 OSRM_BASE_URL=https://router.project-osrm.org
@@ -213,22 +217,27 @@ The four policies in `supabase/schema.sql` make this work.
 
 ## Live hotel, transport and food details
 
-After a plan appears, the result page calls three separate endpoints in parallel:
+Enrichment is **lazy and combined**. Nothing is loaded when a plan renders; the traveller taps
+"Load live details", and one request fills all three sections.
 
 | Endpoint | What it finds |
 |---|---|
+| `POST /api/enrich/all` | All three sections from **one** Gemini call (what the UI uses) |
 | `POST /api/enrich/hotels` | 3 hotel options (Budget / Best value / Comfort) with stars, rating, price and review highlights |
 | `POST /api/enrich/transport` | Train, bus and flight options with names, times, fares and booking links |
 | `POST /api/enrich/food` | Real restaurants and street-food places per meal, plus a “local must-try” strip |
 
-Each endpoint:
+The three per-section endpoints stay for deep links and single-card retries. They share the same
+combined model call, so a retry of one card costs one request, not three.
+
+Each section:
 
 1. Builds focused Tavily queries and searches the priority domains first.
 2. Falls back to secondary domains, then a general search.
 3. Calls Tavily Extract when search snippets are too short.
-4. Gives only the retrieved text to Gemini with a strict JSON schema.
-5. Validates the output with zod. Invalid JSON is retried once, then the section falls back to
-   **NA**.
+4. Gives the retrieved text, **grouped by section**, to Gemini with a strict JSON schema.
+5. Validates the output with zod. Invalid JSON escalates once to the next model, then the
+   section falls back to **NA**.
 6. Uses the existing per-IP rate limit and `export const maxDuration = 60`.
 
 Tavily results are cached for **30 minutes** (normalised query key). MakeMyTrip is the priority
@@ -363,7 +372,36 @@ text in the current system.
 | `/auth/callback` | Supabase email-link code exchange |
 | `/explore`, `/safety`, `/about` | Supporting pages |
 | `POST /api/discover`, `/api/plan`, `/api/whatif`, `/api/safety` | AI routes (server-only) |
-| `POST /api/enrich/hotels`, `/api/enrich/transport`, `/api/enrich/food` | Tavily enrichment |
+| `POST /api/plan/enhance` | Rewrite a degraded plan's text; reuses places and travel, no Places/OSRM calls |
+| `POST /api/enrich/all` | All three live sections in one call |
+| `POST /api/enrich/hotels`, `/api/enrich/transport`, `/api/enrich/food` | Tavily enrichment (one section) |
+| `GET /api/admin/llm-usage` | Today's quota per model (Bearer `ADMIN_API_TOKEN`) |
+
+---
+
+## The LLM gateway
+
+Every Gemini call in the app goes through **`lib/llm/gateway.ts`**. Nothing else imports
+`@google/genai` or calls the endpoint directly. The gateway owns:
+
+- **One config-driven model chain** (`lib/config/llm-models.ts`, overridable with
+  `LLM_MODEL_CHAIN`). Slot 1 is the workhorse; slot 2 is only used to escalate an answer that
+  failed validation.
+- **Quota tracking** per model: rolling RPM, TPM and RPD, with a safety margin, reserved before
+  each call and corrected with the real `usageMetadata` afterwards. A 429 puts that model in
+  cooldown until its own `retryDelay`; a daily-exhaustion error parks it until Pacific midnight.
+  State lives in Supabase (`supabase/llm.sql`) so instances share it.
+- **Caching**: an in-memory LRU plus a shared `llm_cache` table, keyed by task, prompt version
+  and model-independent input. A hit costs no quota.
+- **In-flight coalescing**, so two identical concurrent requests share one network call.
+- **Graceful degradation**: when no model can answer, `callLLM` returns `degraded: true` and the
+  caller uses `lib/itinerary/template-writer.ts`. A plan is still returned, with a
+  `degraded` flag and an "Enhance descriptions" action.
+
+A fresh plan is **one** text call: the trip shape is deterministic
+(`lib/itinerary/shape-deterministic.ts`), and the prompt asks only for a day title, a summary and
+one or two sentences per stop. Places, order, times and travel minutes are computed by the
+routing layer and injected afterwards.
 
 ---
 
@@ -381,12 +419,18 @@ components/
   auth/                    AuthProvider, sign-in, sign-up, importer
   home, layout, planner, plan, discover, trips, ui
 lib/
-  ai/                      Gemini + Tavily orchestration, prompts, enrichment, sources
+  ai/                      prompts, research orchestration, enrichment, sources
+  llm/                     the Gemini gateway: quota, cache, budget, queue, errors
+  config/llm-models.ts     the model chain and its limits (single source of truth)
+  itinerary/               deterministic shape, compact input, template writer, degraded plan
+  places/                  Google Places client, pool building, shape, usage caps
+  routing/                 OSRM matrix, optimiser, timeline and final ordering
   search/                  Tavily REST client (search + extract)
-  supabase/                browser, server and proxy clients
+  supabase/                browser, server, service-role and proxy clients
   trips/                   guest/session and cloud storage module
   schemas/, mock/, client/
-supabase/schema.sql        database, RLS policies and trigger
+supabase/schema.sql        trips table, RLS policies and trigger
+supabase/llm.sql           LLM quota + cache tables and atomic RPCs; Places daily cap
 docs/AUDIT.md              starting audit and final status
 docs/DECISIONS.md          decisions and trade-offs
 docs/AI_NOTES.md           how Gemini and Tavily work together

@@ -1,130 +1,41 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/ai/gemini", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/ai/gemini")>();
+vi.mock("@/lib/llm/gateway", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/gateway")>();
   return {
     ...actual,
-    isMockMode: () => false,
-    generateStructured: vi.fn(async (input: { payload: Record<string, unknown> }) => {
-      if ("missingPlaces" in input.payload) {
-        return { data: { places: [] }, sources: [], model: "mock", usage: { inputTokens: 0, outputTokens: 0 } };
-      }
-      const googlePlaces = input.payload.googlePlaces as
-        | { days: { day: number; touristPlaces: { name: string; placeId: string }[] }[] }
-        | undefined;
-      const targets = input.payload.targets as { days?: number } | undefined;
-      const daysSource =
-        googlePlaces?.days ??
-        Array.from({ length: targets?.days ?? 2 }, (_, index) => ({
-          day: index + 1,
-          touristPlaces: [] as { name: string; placeId: string }[],
-        }));
+    gatewayCapacity: vi.fn(async () => ({
+      degraded: false,
+      soonestAt: null,
+      available: ["gemini-3.5-flash-lite"],
+    })),
+    callLLM: vi.fn(async (input: { payload: Record<string, unknown> }) => {
+      const days = (input.payload.days ?? []) as {
+        day: number;
+        stops: { id: string; name: string; tag?: string }[];
+      }[];
       return {
         data: {
-          destination: {
-            name: "Kolkata",
-            region: "West Bengal",
-            country: "India",
-            lat: null,
-            lng: null,
-            summary: "A city trip.",
-            whyChosen: "Fits.",
-          },
-          assumptions: [],
-          facts: { startDate: null, endDate: null, days: daysSource.length, travellers: 2, tripType: "Round Trip" },
-          days: daysSource.map((day) => ({
+          destination: { summary: "A city trip.", whyChosen: "You chose it." },
+          interestNotes: [],
+          days: days.map((day) => ({
             day: day.day,
-            date: null,
             title: `Day ${day.day}`,
             summary: "A day.",
-            items: [
-              ...day.touristPlaces.map((place, index) => ({
-                id: `a-${day.day}-${index}`,
-                startTime: "10:00",
-                endTime: "11:00",
-                place: place.name,
-                type: "attraction",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 0, currency: "INR", kind: "estimate" },
+            stops: day.stops
+              .filter((stop) => !stop.tag)
+              .map((stop) => ({
+                placeId: stop.id,
+                description: `A real description of ${stop.name}.`,
                 tip: "Real stop.",
-                alternatives: [],
-                placeId: place.placeId,
-                generic: false,
               })),
-              {
-                id: `f-${day.day}`,
-                startTime: "13:00",
-                endTime: "14:00",
-                place: "Local lunch",
-                type: "food",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 300, currency: "INR", kind: "estimate" },
-                tip: "Ask about ingredients.",
-                alternatives: [],
-              },
-              {
-                id: `f2-${day.day}`,
-                startTime: "20:00",
-                endTime: "21:00",
-                place: "Local dinner",
-                type: "food",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 400, currency: "INR", kind: "estimate" },
-                tip: "Ask about ingredients.",
-                alternatives: [],
-              },
-            ],
+            mealSuggestions: ["Local", "Local", "Local", "Local"],
           })),
-          transport: {
-            toDestination: { mode: "Flight", duration: "4h", cost: { amount: 5000, currency: "INR", kind: "estimate" }, notes: "" },
-            fromDestination: { mode: "Flight", duration: "4h", cost: { amount: 5000, currency: "INR", kind: "estimate" }, notes: "" },
-            local: [],
-          },
-          accommodation: [],
-          food: {
-            perDay: daysSource.map((day) => ({
-              day: day.day,
-              breakfast: "Local",
-              lunch: "Local",
-              dinner: "Local",
-              snacks: "Local",
-              mustTry: ["macher jhol"],
-              mealCost: { amount: 900, currency: "INR", kind: "estimate" },
-              flags: [],
-              backup: "",
-            })),
-            dietaryNotes: [],
-          },
-          budget: {
-            style: "Balanced",
-            currency: "INR",
-            lines: [],
-            totalPerPerson: { amount: 0, currency: "INR", kind: "estimate" },
-            totalGroup: { amount: 0, currency: "INR", kind: "estimate" },
-            emergencyReserve: { amount: 0, currency: "INR", kind: "estimate" },
-            target: null,
-            targetMode: null,
-            status: "none",
-            overBy: null,
-            cutCosts: [],
-          },
-          safety: { weather: [], hazards: [], advisories: [], activityRisks: [], health: [], localLaws: [], emergencyNumbers: [], lastUpdated: "2026-12-06", sources: [] },
-          documents: { checklist: [], visaNotes: "" },
-          backupPlans: [],
-          map: { center: null, pins: [] },
-          sources: [],
         },
-        sources: [],
-        model: "mock",
+        modelUsed: "gemini-3.5-flash-lite",
+        fromCache: false,
+        degraded: false,
+        degradedReason: null,
         usage: { inputTokens: 0, outputTokens: 0 },
       };
     }),

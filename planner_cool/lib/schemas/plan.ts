@@ -60,6 +60,11 @@ export const itineraryItemSchema = z.object({
   endTime: z.string(),
   place: z.string(),
   type: z.enum(["attraction", "food", "stay", "transport", "rest", "travel"]),
+  /**
+   * One or two sentences about this stop. Optional: plans saved before this
+   * field existed, and degraded plans, legitimately have none.
+   */
+  description: z.string().optional(),
   lat: nullableNumber,
   lng: nullableNumber,
   travelTimeToNext: nullableString,
@@ -246,6 +251,12 @@ export const tripPlanSchema = tripPlanContentSchema.extend({
   id: z.string(),
   createdAt: z.string(),
   routing: routingSchema.optional(),
+  /**
+   * True when the plan was produced without a model (template text). The UI
+   * shows a notice and offers to enhance the descriptions later, reusing the
+   * saved places and travel matrix.
+   */
+  degraded: z.boolean().optional(),
 });
 
 export type Money = z.infer<typeof moneySchema>;

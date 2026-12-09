@@ -7,10 +7,9 @@ import {
   readJsonBody,
   validationError,
 } from "@/lib/api";
-import { researchForHotels } from "@/lib/ai/enrichment";
+import { runCombinedEnrichment } from "@/lib/ai/enrichment";
 import { allowedSourceUrls, verifiedSourceName, verifiedUrl } from "@/lib/ai/enrichmentUtils";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
-import { HOTELS_PROMPT } from "@/lib/ai/prompts/enrichment";
+import { isMockMode } from "@/lib/ai/gemini";
 import { todayISO } from "@/lib/dates";
 import {
   buildHotelsResponse,
@@ -20,7 +19,6 @@ import {
 import { computeStayDates } from "@/lib/hotels/mmt-links";
 import {
   enrichmentRequestSchema,
-  hotelsContentSchema,
   type HotelsResult,
 } from "@/lib/schemas/enrichment";
 
@@ -56,27 +54,20 @@ export async function POST(request: Request) {
   const assumptions = stay.assumed && stay.assumption ? [stay.assumption] : [];
 
   try {
-    // The optional browser provider and the always-on search path run in
-    // parallel. Either may return nothing; neither may crash the request.
-    const [scraped, research] = await Promise.all([
+    // The optional browser provider runs alongside the one combined model call.
+    // Either may return nothing; neither may crash the request.
+    const [scraped, combined] = await Promise.all([
       tryBrowserProvider(input),
-      researchForHotels(input).catch(() => null),
+      runCombinedEnrichment(input).catch(() => null),
     ]);
 
     let aiOptions: HotelsResult["options"] = [];
 
-    if (research?.results.length) {
-      const ai = await generateStructured({
-        schema: hotelsContentSchema,
-        systemPrompt: HOTELS_PROMPT,
-        payload: input,
-        research,
-      });
-
-      const allowed = allowedSourceUrls(ai.sources);
+    if (combined?.data) {
+      const allowed = allowedSourceUrls(combined.sources);
       // Gemini may only organise what the research said. It never supplies
       // links, ids or price sources — those are added below from real data.
-      aiOptions = ai.data.options.slice(0, 3).map((option) => ({
+      aiOptions = combined.data.hotels.options.slice(0, 3).map((option) => ({
         ...option,
         reviewHighlights: option.reviewHighlights.slice(0, 3),
         amenities: option.amenities.slice(0, 4),
@@ -94,7 +85,7 @@ export async function POST(request: Request) {
 
     const built = buildHotelsResponse({
       options: aiOptions,
-      research,
+      research: combined?.research.hotels ?? null,
       context: linkContextFor(input),
       scraped,
       assumptions,

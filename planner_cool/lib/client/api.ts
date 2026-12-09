@@ -11,6 +11,19 @@ export type PlanResponse = {
   plan: TripPlan;
   generatedAt: string;
   mock: boolean;
+  meta?: {
+    degraded: boolean;
+    llmReason: string | null;
+    model?: string | null;
+    cached?: boolean;
+  };
+};
+
+export type EnhanceResponse = {
+  plan: TripPlan;
+  enhanced: boolean;
+  note: string;
+  mock: boolean;
 };
 
 export type WhatIfResponse = {
@@ -83,6 +96,18 @@ export function runWhatIf(
   signal?: AbortSignal,
 ): Promise<WhatIfResponse> {
   return postJson<WhatIfResponse>("/api/whatif", input, signal);
+}
+
+/**
+ * Re-run only the text call on a degraded plan. The saved places, times and
+ * routing matrix are reused, so this makes no Places or OSRM requests.
+ */
+export function runEnhance(
+  plan: TripPlan,
+  request: TripRequest,
+  signal?: AbortSignal,
+): Promise<EnhanceResponse> {
+  return postJson<EnhanceResponse>("/api/plan/enhance", { plan, request }, signal);
 }
 
 export function runSafety(

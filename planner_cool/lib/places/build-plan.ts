@@ -7,6 +7,11 @@ import {
 } from "@/lib/places/extras";
 import { PlacesError, searchText } from "@/lib/places/google-client";
 import { planPlaceRequests } from "@/lib/places/request-plan";
+import {
+  placePoolKey,
+  readPlacePoolCache,
+  writePlacePoolCache,
+} from "@/lib/places/usage";
 import type {
   PlacePoolItem,
   PlaceRequestStats,
@@ -79,6 +84,8 @@ export type TouristOutcome = {
   requestsUsed: number;
   nextPageToken: string | null;
   failed: boolean;
+  /** True when this pool came from the place-pool cache, costing no request. */
+  cached?: boolean;
 };
 
 export type TouristQueryInput = {
@@ -92,13 +99,24 @@ export async function fetchTouristFirstPage(input: TouristQueryInput): Promise<T
   if (!config.apiKey) {
     return { pool: [], requestsUsed: 0, nextPageToken: null, failed: true };
   }
+
+  // A pool cached for this destination, interests and pace bucket costs zero
+  // Places requests. The TTL is capped well inside Google's caching terms.
+  const cacheKey = placePoolKey({
+    destination: input.destination.name,
+    interests: input.request.interests ?? [],
+    pace: input.request.pace ?? "Balanced",
+  });
+  const cached = readPlacePoolCache<TouristOutcome>(cacheKey);
+  if (cached) return { ...cached, requestsUsed: 0, cached: true };
+
   try {
     const first = await searchText({
       textQuery: touristQuery(input.destination),
       regionCode: regionCodeFor(input.request, input.destination),
       signal: input.signal,
     });
-    return {
+    const outcome: TouristOutcome = {
       pool: cleanPlaces(first.places, {
         want: 0,
         minRating: config.minRating,
@@ -108,6 +126,10 @@ export async function fetchTouristFirstPage(input: TouristQueryInput): Promise<T
       nextPageToken: first.nextPageToken,
       failed: false,
     };
+    if (outcome.pool.length) {
+      writePlacePoolCache(cacheKey, outcome, config.poolCacheSeconds * 1000);
+    }
+    return outcome;
   } catch (error) {
     if (error instanceof PlacesError) {
       return { pool: [], requestsUsed: 0, nextPageToken: null, failed: true };
@@ -226,8 +248,17 @@ export async function collectPlaces(input: CollectInput): Promise<BuiltPlaceDays
   });
 
   let resolvedExtras = extrasResolution;
-  if (
+
+  // Part 5: only pay for the extra search when the main pool genuinely cannot
+  // satisfy it. `resolveExtras` already filled what it could from the pool, so
+  // an empty missing list means the extra request would add nothing.
+  const extraRequestWorthIt =
     extrasResolution.missingKinds.length > 0 &&
+    pool.length > 0 &&
+    extrasResolution.usedIds.size < pool.length;
+
+  if (
+    extraRequestWorthIt &&
     config.extraRequests > 0 &&
     requestsUsed < config.maxRequestsPerPlan
   ) {

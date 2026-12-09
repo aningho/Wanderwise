@@ -1,137 +1,50 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/ai/gemini", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/ai/gemini")>();
+/**
+ * The plan route asks the LLM gateway for text only, and expects text shaped
+ * like lib/schemas/itinerary-text. These fakes stand in for the network.
+ */
+const placeIdsFromPayload = (payload: Record<string, unknown>) => {
+  const days = (payload.days ?? []) as {
+    day: number;
+    stops: { id: string; name: string; tag?: string }[];
+  }[];
+  return days;
+};
+
+vi.mock("@/lib/llm/gateway", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/llm/gateway")>();
   return {
     ...actual,
-    isMockMode: () => false,
-    generateStructured: vi.fn(async (input: { payload: Record<string, unknown> }) => {
-      if ("missingPlaces" in input.payload) {
-        return {
-          data: {
-            places: [
-              { name: "Nahargarh Fort", reason: "A well-known viewpoint." },
-              { name: "Jal Mahal", reason: "A well-known lake palace." },
-              { name: "Albert Hall Museum", reason: "A well-known museum." },
-            ],
-          },
-          sources: [],
-          model: "mock",
-          usage: { inputTokens: 0, outputTokens: 0 },
-        };
-      }
-      const googlePlaces = input.payload.googlePlaces as
-        | { days: { day: number; touristPlaces: { name: string; placeId: string }[] }[] }
-        | undefined;
-      const targets = input.payload.targets as { days?: number } | undefined;
-      const fallbackDays = Array.from({ length: targets?.days ?? 2 }, (_, index) => ({
-        day: index + 1,
-        touristPlaces: [
-          { name: ["Nahargarh Fort", "Jal Mahal", "Albert Hall Museum"][index % 3], placeId: `fallback-${index}` },
-        ] as { name: string; placeId: string }[],
-      }));
-      const daysSource = googlePlaces?.days ? googlePlaces.days : fallbackDays;
-
+    gatewayCapacity: vi.fn(async () => ({
+      degraded: false,
+      soonestAt: null,
+      available: ["gemini-3.5-flash-lite"],
+    })),
+    callLLM: vi.fn(async (input: { payload: Record<string, unknown> }) => {
+      const days = placeIdsFromPayload(input.payload);
       return {
         data: {
-          destination: {
-            name: "Jaipur",
-            region: "Rajasthan",
-            country: "India",
-            lat: null,
-            lng: null,
-            summary: "A pink city trip.",
-            whyChosen: "Fits a short balanced trip.",
-          },
-          assumptions: [],
-          facts: { startDate: null, endDate: null, days: daysSource.length || 2, travellers: 2, tripType: "Round Trip" },
-          days: daysSource.map((day) => ({
+          destination: { summary: "A pink city trip.", whyChosen: "You chose it." },
+          interestNotes: [],
+          days: days.map((day) => ({
             day: day.day,
-            date: null,
             title: `Day ${day.day} in Jaipur`,
             summary: "A calm day.",
-            items: [
-              ...day.touristPlaces.map((place, index) => ({
-                id: `item-${day.day}-${index}`,
-                startTime: index === 0 ? "09:30" : "15:00",
-                endTime: index === 0 ? "11:00" : "16:30",
-                place: place.name,
-                type: "attraction",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 0, currency: "INR", kind: "estimate" },
+            stops: day.stops
+              .filter((stop) => !stop.tag)
+              .map((stop) => ({
+                placeId: stop.id,
+                description: `A real description of ${stop.name} for this trip.`,
                 tip: "A real stop.",
-                alternatives: [],
-                placeId: place.placeId,
-                generic: false,
               })),
-              {
-                id: `meal-${day.day}`,
-                startTime: "13:00",
-                endTime: "14:00",
-                place: "Lunch near the old city",
-                type: "food",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 300, currency: "INR", kind: "estimate" },
-                tip: "Confirm ingredients.",
-                alternatives: [],
-              },
-              {
-                id: `meal-dinner-${day.day}`,
-                startTime: "20:00",
-                endTime: "21:15",
-                place: "Dinner near the hotel",
-                type: "food",
-                lat: null,
-                lng: null,
-                travelTimeToNext: null,
-                transportMode: "Walking",
-                cost: { amount: 400, currency: "INR", kind: "estimate" },
-                tip: "Confirm ingredients.",
-                alternatives: [],
-              },
-            ],
+            mealSuggestions: ["Local breakfast", "Local lunch", "Local dinner", "Local snacks"],
           })),
-          transport: {
-            toDestination: { mode: "Train", duration: "6 h", cost: { amount: 1200, currency: "INR", kind: "estimate" }, notes: "" },
-            fromDestination: { mode: "Train", duration: "6 h", cost: { amount: 1200, currency: "INR", kind: "estimate" }, notes: "" },
-            local: [{ day: 1, mode: "Walking", notes: "", cost: { amount: 100, currency: "INR", kind: "estimate" } }],
-          },
-          accommodation: [
-            { name: "A clean central stay", area: "Old city", style: "Balanced", pricePerNight: { amount: 3000, currency: "INR", kind: "estimate" }, why: "Central." },
-          ],
-          food: {
-            perDay: [
-              { day: 1, breakfast: "Local breakfast", lunch: "Lunch", dinner: "Dinner", snacks: "Snacks", mustTry: ["dal baati"], mealCost: { amount: 900, currency: "INR", kind: "estimate" }, flags: [], backup: "" },
-            ],
-            dietaryNotes: [],
-          },
-          budget: {
-            style: "Balanced",
-            currency: "INR",
-            lines: [{ category: "Activities", perPerson: { amount: 1000, currency: "INR", kind: "estimate" }, groupTotal: { amount: 2000, currency: "INR", kind: "estimate" } }],
-            totalPerPerson: { amount: 1100, currency: "INR", kind: "estimate" },
-            totalGroup: { amount: 2200, currency: "INR", kind: "estimate" },
-            emergencyReserve: { amount: 100, currency: "INR", kind: "estimate" },
-            target: null,
-            targetMode: null,
-            status: "none",
-            overBy: null,
-            cutCosts: [],
-          },
-          safety: { weather: [], hazards: [], advisories: [], activityRisks: [], health: [], localLaws: [], emergencyNumbers: [], lastUpdated: "2026-12-06", sources: [] },
-          documents: { checklist: [], visaNotes: "" },
-          backupPlans: [],
-          map: { center: null, pins: [] },
-          sources: [],
         },
-        sources: [],
-        model: "mock",
+        modelUsed: "gemini-3.5-flash-lite",
+        fromCache: false,
+        degraded: false,
+        degradedReason: null,
         usage: { inputTokens: 0, outputTokens: 0 },
       };
     }),

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { generateStructured } from "@/lib/ai/gemini";
+import { requireStructured } from "@/lib/ai/gemini";
 import { researchForPlan } from "@/lib/ai/research";
 import type { BuiltPlaceDays } from "@/lib/places/build-plan";
 import type { PlacePoolItem } from "@/lib/places/types";
@@ -63,7 +63,7 @@ export async function fillWithAi(
 
   try {
     const research = await researchForPlan(request, destination);
-    const result = await generateStructured({
+    const result = await requireStructured({
       schema: fallbackPlacesSchema,
       systemPrompt: FALLBACK_PROMPT,
       payload: {
@@ -74,6 +74,8 @@ export async function fillWithAi(
         ageGroups: request.health?.ageGroups ?? [],
       },
       research,
+      task: "places-fallback",
+      maxOutputTokens: 1_024,
     });
 
     const existing = new Set(

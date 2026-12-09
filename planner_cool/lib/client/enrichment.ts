@@ -1,6 +1,8 @@
 import { getTripTargets } from "@/lib/ai/trip-targets";
+import type { EnrichmentRequest } from "@/lib/schemas/enrichment";
 import type {
-  EnrichmentRequest,
+  CombinedEnrichmentResult,
+  FoodPlace,
   FoodResult,
   HotelsResult,
   TransportResult,
@@ -79,6 +81,18 @@ export function enrichmentRequestFor(
   };
 }
 
+/**
+ * One request for all three sections. The UI loads enrichment lazily when the
+ * traveller opens the tab, so this is the normal entry point; the per-section
+ * helpers below exist for a retry of a single card.
+ */
+export function runAllEnrichment(
+  input: EnrichmentRequest,
+  signal?: AbortSignal,
+): Promise<CombinedEnrichmentResult> {
+  return postEnrichment<CombinedEnrichmentResult>("/api/enrich/all", input, signal);
+}
+
 export function runHotels(
   input: EnrichmentRequest,
   signal?: AbortSignal,
@@ -99,3 +113,5 @@ export function runFood(
 ): Promise<FoodResult> {
   return postEnrichment<FoodResult>("/api/enrich/food", input, signal);
 }
+
+export type { FoodPlace };

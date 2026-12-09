@@ -9,6 +9,8 @@ export type PlacesConfig = {
   minRating: number;
   minReviews: number;
   cacheSeconds: number;
+  /** How long a whole place pool may be reused across travellers, in seconds. */
+  poolCacheSeconds: number;
 };
 
 function readNumber(name: string, fallback: number, min: number, max: number): number {
@@ -36,6 +38,9 @@ export function placesConfig(): PlacesConfig {
     minRating: readNumber("PLACES_MIN_RATING", 4, 0, 5),
     minReviews: readInteger("PLACES_MIN_REVIEWS", 20, 0, 100_000),
     cacheSeconds: readInteger("PLACES_CACHE_SECONDS", 0, 0, 86_400),
+    // Google's terms let place IDs be stored long-term but restrict the rest of
+    // the content. A week is a safe default; the writer caps it at 30 days.
+    poolCacheSeconds: readInteger("PLACES_POOL_CACHE_HOURS", 24 * 7, 0, 24 * 30) * 3600,
   };
 }
 

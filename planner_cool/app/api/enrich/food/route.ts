@@ -7,18 +7,16 @@ import {
   readJsonBody,
   validationError,
 } from "@/lib/api";
-import { researchForFood } from "@/lib/ai/enrichment";
+import { runCombinedEnrichment } from "@/lib/ai/enrichment";
 import {
   allowedSourceUrls,
   verifiedSourceName,
   verifiedUrl,
 } from "@/lib/ai/enrichmentUtils";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
-import { FOOD_PROMPT } from "@/lib/ai/prompts/enrichment";
+import { isMockMode } from "@/lib/ai/gemini";
 import { todayISO } from "@/lib/dates";
 import {
   enrichmentRequestSchema,
-  foodContentSchema,
   type FoodResult,
 } from "@/lib/schemas/enrichment";
 
@@ -52,20 +50,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const research = await researchForFood(parsed.data);
-    if (!research.results.length) {
+    // One combined Gemini call fills hotels, transport and food; this route
+    // returns only the food section.
+    const combined = await runCombinedEnrichment(parsed.data);
+    if (!combined.data) {
       return unavailable("We couldn't find live food recommendations for this trip.");
     }
 
-    const ai = await generateStructured({
-      schema: foodContentSchema,
-      systemPrompt: FOOD_PROMPT,
-      payload: parsed.data,
-      research,
-    });
-
-    const allowed = allowedSourceUrls(ai.sources);
-    const cleanPlace = (place: (typeof ai.data.days)[number]["breakfast"]) => {
+    const allowed = allowedSourceUrls(combined.sources);
+    const cleanPlace = (place: (typeof combined.data.food.days)[number]["breakfast"]) => {
       if (!place) return null;
       const sourceUrl = verifiedUrl(place.sourceUrl, allowed);
       return {
@@ -83,7 +76,7 @@ export async function POST(request: Request) {
     // Part 4: never let a day go out with an empty food slot. A missing slot
     // becomes a "local dish stop" that names a real local dish and area, not a
     // made-up business, and is priced as an estimate.
-    const mustTryForFallback = ai.data.mustTry
+    const mustTryForFallback = combined.data.food.mustTry
       .map((dish) => dish.trim())
       .filter(Boolean);
     const dishFor = (index: number) =>
@@ -116,17 +109,17 @@ export async function POST(request: Request) {
     };
 
     const result: FoodResult = {
-      mustTry: ai.data.mustTry.slice(0, 5),
-      days: ai.data.days.map((day) => {
+      mustTry: combined.data.food.mustTry.slice(0, 5),
+      days: combined.data.food.days.map((day) => {
         const breakfast = cleanPlace(day.breakfast) ?? localDishPlace(0);
         const lunch = cleanPlace(day.lunch) ?? localDishPlace(1);
         const dinner = cleanPlace(day.dinner) ?? localDishPlace(2);
         const snacks = cleanPlace(day.snacks) ?? localDishPlace(3);
         return { day: day.day, breakfast, lunch, dinner, snacks };
       }),
-      sources: ai.sources,
+      sources: combined.sources,
       checkedAt: todayISO(),
-      note: ai.data.days.length
+      note: combined.data.food.days.length
         ? "Prices seen on this date. Please confirm with the restaurant before paying."
         : "We couldn't find live restaurant details for this trip.",
     };

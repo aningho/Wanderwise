@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 
 import { apiErrorResponse, applyRateLimit, NO_STORE, readJsonBody, validationError } from "@/lib/api";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
+import { isMockMode } from "@/lib/ai/gemini";
 import { DISCOVER_PROMPT } from "@/lib/ai/prompts/discover";
 import { researchForDiscover } from "@/lib/ai/research";
 import { generateMockDiscover } from "@/lib/mock/discover";
+import { callLLM } from "@/lib/llm/gateway";
 import { discoverContentSchema, type DiscoverResult } from "@/lib/schemas/plan";
 import { discoverRequestSchema } from "@/lib/schemas/tripRequest";
 
@@ -30,7 +31,8 @@ export async function POST(request: Request) {
 
   try {
     const research = await researchForDiscover(tripRequest);
-    const ai = await generateStructured({
+    const ai = await callLLM({
+      task: "discover",
       schema: discoverContentSchema,
       systemPrompt: DISCOVER_PROMPT,
       payload: {
@@ -38,13 +40,25 @@ export async function POST(request: Request) {
         exclude: exclude ?? [],
         seed: seed ?? null,
       },
-      research,
+      maxOutputTokens: 4_096,
     });
+
+    if (ai.degraded) {
+      // Discovery is a browsing aid, not a saved plan: say so instead of
+      // returning three invented destinations.
+      return NextResponse.json(
+        {
+          error:
+            "Destination suggestions are unavailable right now. Please try again in a few minutes.",
+        },
+        { status: 503, headers: NO_STORE },
+      );
+    }
 
     const content = {
       ...ai.data,
       // Tavily is the authority for URLs, not the model.
-      sources: ai.sources,
+      sources: research?.sources ?? [],
     };
 
     const result: DiscoverResult = {

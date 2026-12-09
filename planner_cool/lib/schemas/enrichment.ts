@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { sourceSchema } from "@/lib/schemas/plan";
+import { sourceSchema, type Source } from "@/lib/schemas/plan";
 
 export const priceStatusSchema = z.enum(["found", "estimate", "na"]);
 export type PriceStatus = z.infer<typeof priceStatusSchema>;
@@ -130,6 +130,28 @@ export const foodResultSchema = foodContentSchema.extend({
   checkedAt: z.string(),
   note: z.string().nullable(),
 });
+
+/**
+ * One combined schema for all three enrichment sections.
+ *
+ * Hotels, transport and food used to be three separate Gemini calls started at
+ * once. They research different sources but have the same honesty rules, so one
+ * call returning one object is cheaper and can never half-fail.
+ */
+export const combinedEnrichmentSchema = z.object({
+  hotels: hotelsContentSchema,
+  transport: transportContentSchema,
+  food: foodContentSchema,
+});
+
+export type CombinedEnrichment = z.infer<typeof combinedEnrichmentSchema>;
+
+/** What /api/enrich/all returns: all three sections plus their sources. */
+export type CombinedEnrichmentResult = CombinedEnrichment & {
+  sources: Source[];
+  degraded: boolean;
+  checkedAt: string;
+};
 
 export const enrichmentRequestSchema = z
   .object({

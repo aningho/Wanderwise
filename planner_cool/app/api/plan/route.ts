@@ -3,11 +3,10 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { apiErrorResponse, applyRateLimit, NO_STORE, readJsonBody, validationError } from "@/lib/api";
-import { generateStructured, isMockMode } from "@/lib/ai/gemini";
-import { ITINERARY_PROMPT } from "@/lib/ai/prompts/itinerary";
+import { isMockMode } from "@/lib/ai/gemini";
+import { ITINERARY_PROMPT, TEXT_REPAIR_PROMPT } from "@/lib/ai/prompts/itinerary";
 import { researchForPlan } from "@/lib/ai/research";
 import { describeTargets, getTripTargets } from "@/lib/ai/trip-targets";
-import { gapInstructions, repairTripContent, validateTripCounts } from "@/lib/ai/trip-validation";
 import { generateMockPlan } from "@/lib/mock/plan";
 import { normalizePlanContent } from "@/lib/planNormalize";
 import { fallbackNote, fillWithAi, missingCount } from "@/lib/places/ai-fallback";
@@ -28,29 +27,25 @@ import { applyDayRouting, type DayRoutingOutcome } from "@/lib/routing/day-routi
 import { applyRoutingToDays } from "@/lib/routing/integrate";
 import { openingWindowFor, routingConfig } from "@/lib/routing/config";
 import type { LatLng } from "@/lib/routing/types";
-import { tripPlanContentSchema, tripPlanSchema, type TripPlan, type TripPlanContent } from "@/lib/schemas/plan";
+import { tripPlanSchema, type TripPlan, type TripPlanContent } from "@/lib/schemas/plan";
 import { planRequestSchema } from "@/lib/schemas/tripRequest";
+import { callLLM, gatewayCapacity } from "@/lib/llm/gateway";
+import { createBudget } from "@/lib/llm/budget";
+import { llmConfig } from "@/lib/llm/config";
+import { compactTripInput, estimateCompactTokens } from "@/lib/itinerary/compact-input";
+import { assembleDays, planShell, textByPlaceId } from "@/lib/itinerary/assemble";
+import { buildDegradedPlan } from "@/lib/itinerary/degraded-plan";
+import {
+  ITINERARY_MAX_OUTPUT_TOKENS,
+  REPAIR_MAX_OUTPUT_TOKENS,
+  itineraryTextSchema,
+  textGaps,
+  textIsUsable,
+  type ItineraryText,
+} from "@/lib/schemas/itinerary-text";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
-
-const REPAIR_PROMPT = `You are WanderWise, fixing a finished day-by-day plan.
-You receive the current JSON plan, the trip targets and a list of exact gaps.
-Add or replace only what is needed to close the gaps. Keep every existing real place.
-Never invent a tourist place, restaurant or hotel name: when real places are not in the
-research, use a "local dish stop" (dish plus a real area or market, no invented business name).
-Return the whole corrected plan JSON in the same schema. No markdown, no commentary.`;
-
-const PLACE_BACKED_RULES = `
-PLACE-BACKED MODE. The input's googlePlaces block lists the tourist places the application already
-chose from Google Places. Use ONLY those names for tourist stops, each exactly once, on the day it
-is listed. Do not add any other tourist place and do not rename one. The order of each day's
-touristPlaces array is already optimised for driving time: keep that order exactly. Any
-travelMinutes entry is a real driving estimate between two consecutive stops, in minutes: use
-those minutes as given and never invent, change or remove a travel time. Do not write coordinates,
-distances or route descriptions. An extra with generic=true has no real business name: keep its
-wording and mark it a generic suggestion. Any nightlife item must include: Entry needs ID. Legal
-drinking age differs by state.`;
 
 function travelMinutesForDay(
   day: PlannedDay,
@@ -105,22 +100,28 @@ export async function POST(request: Request) {
     budgetStyle: parsed.data.budgetStyle ?? parsed.data.request.budgetStyle,
   };
   const destination = parsed.data.destination;
-
   const targets = getTripTargets(tripRequest);
-  const targetText = describeTargets(targets);
+  const config = llmConfig();
+  const budget = createBudget("plan", config.maxCallsPerPlan);
 
   if (isMockMode()) {
     const plan = tripPlanSchema.parse(
       generateMockPlan(tripRequest, destination?.name ?? tripRequest.to),
     );
     return NextResponse.json(
-      { plan, generatedAt: new Date().toISOString(), mock: true },
+      { plan, generatedAt: new Date().toISOString(), mock: true, meta: { degraded: false } },
       { headers: NO_STORE },
     );
   }
 
   try {
-    const research = await researchForPlan(tripRequest, destination);
+    // Part 4: decide once, before any work, whether the model can answer at all.
+    // The non-LLM pipeline runs either way, so a degraded plan is still useful.
+    const capacity = await gatewayCapacity(6_000);
+    const degraded = capacity.degraded;
+    const llmReason = degraded ? "no_model_capacity" : null;
+
+    const research = degraded ? null : await researchForPlan(tripRequest, destination);
 
     let plannedDays: PlannedDay[] = [];
     let backups: PlacePoolItem[] = [];
@@ -128,11 +129,13 @@ export async function POST(request: Request) {
     let fallback: "none" | "partial" | "full" = "none";
     let shapeNotes: string | null = null;
     let shapeDays: TripShape["days"] = [];
+    let reused = false;
 
     const reusePool = parsed.data.reusePlan?.placePool ?? [];
-    const reusable = destination && reusePool.length >= targets.days;
+    const reusable = Boolean(destination && reusePool.length >= targets.days);
 
     if (destination && reusable) {
+      reused = true;
       const reuseShape: TripShape = {
         days: Array.from({ length: targets.days }, (_, index) => {
           const day = index + 1;
@@ -142,12 +145,7 @@ export async function POST(request: Request) {
               : targets.days > 1 && day === targets.days
                 ? "departure"
                 : "full";
-          return {
-            day,
-            availability,
-            touristPlaces: 0,
-            extras: [],
-          };
+          return { day, availability, touristPlaces: 0, extras: [] };
         }),
         notes: "Reused the places already saved with this plan.",
       };
@@ -156,11 +154,10 @@ export async function POST(request: Request) {
         types: [],
         primaryType: null,
       }));
-      const capacity = capacityForDay({ availability: "full" }, targets.pace);
-      const edgeCapacity = ARRIVAL_DEPARTURE_CAPACITY;
+      const capacityForFullDay = capacityForDay({ availability: "full" }, targets.pace);
       const perDay = Math.max(1, targets.days > 0 ? Math.floor(pool.length / targets.days) : 1);
-      const fullQuota = Math.max(1, Math.min(capacity, perDay));
-      const edgeQuota = Math.max(1, Math.min(edgeCapacity, Math.min(2, perDay)));
+      const fullQuota = Math.max(1, Math.min(capacityForFullDay, perDay));
+      const edgeQuota = Math.max(1, Math.min(ARRIVAL_DEPARTURE_CAPACITY, Math.min(2, perDay)));
       for (const day of reuseShape.days) {
         day.touristPlaces = day.availability === "full" ? fullQuota : edgeQuota;
       }
@@ -176,6 +173,8 @@ export async function POST(request: Request) {
         nightlifeAllowed: targets.lateNight.allowed && nightlifeRequested(tripRequest),
         ageRule: targets.ageRule,
       };
+      // The shape is deterministic now, so it costs no Gemini call and can run
+      // alongside the first Places request.
       const [shapeResult, firstPage] = await Promise.all([
         generateTripShape({
           destination: destination.name,
@@ -270,148 +269,216 @@ export async function POST(request: Request) {
       );
     }
 
+    const dates = new Map<number, string | null>();
+    const travelByDay = new Map<number, { from: string; to: string; minutes: number }[]>();
+    for (const day of plannedDays) {
+      dates.set(day.day, dateForDay(tripRequest.startDate, day.day));
+      if (routingOutcome?.coordById && routingOutcome.matrix) {
+        travelByDay.set(
+          day.day,
+          travelMinutesForDay(day, routingOutcome.coordById, routingOutcome.matrix),
+        );
+      }
+    }
+
+    // ---- One itinerary call, text only -------------------------------------
+    const compact = compactTripInput({
+      plannedDays,
+      targets,
+      interests: tripRequest.interests ?? [],
+      travelByDay,
+      dates,
+      notes: [
+        shapeNotes ?? "",
+        googleAttempted ? "" : "No Google Places results were available; stay general.",
+        `Daily counts: ${describeTargets(targets).split("\n")[1] ?? ""}`.trim(),
+      ].filter(Boolean),
+    });
+
+    let itineraryText: ItineraryText | null = null;
+    let textMeta = {
+      modelUsed: null as string | null,
+      fromCache: false,
+      degraded,
+      reason: llmReason as string | null,
+    };
+
+    if (!degraded && plannedDays.some((day) => day.places.length > 0)) {
+      const expected = new Map<number, string[]>(
+        plannedDays.map((day) => [day.day, day.places.map((place) => place.placeId)]),
+      );
+
+      const result = await callLLM({
+        task: "itinerary",
+        schema: itineraryTextSchema,
+        systemPrompt: ITINERARY_PROMPT,
+        payload: compact,
+        cacheInput: {
+          placeIds: expected,
+          pace: targets.pace,
+          interests: (tripRequest.interests ?? []).slice().sort(),
+          ageRule: targets.ageRule,
+          dates,
+          food: tripRequest.foodPreference ?? null,
+          budget: tripRequest.budget ?? null,
+        },
+        maxOutputTokens: ITINERARY_MAX_OUTPUT_TOKENS,
+        tokenEstimate: estimateCompactTokens(compact),
+        budget,
+        validate: textIsUsable,
+      });
+
+      textMeta = {
+        modelUsed: result.modelUsed,
+        fromCache: result.fromCache,
+        degraded: result.degraded,
+        reason: result.degradedReason,
+      };
+
+      if (!result.degraded) {
+        itineraryText = result.data;
+
+        // Deterministic repair first: only ask the model again for real text
+        // gaps, and only scoped to those days.
+        const gaps = textGaps(result.data, expected);
+        if (gaps.days.length && budget.used < budget.max) {
+          const repair = await callLLM({
+            task: "itinerary-repair",
+            schema: itineraryTextSchema,
+            systemPrompt: TEXT_REPAIR_PROMPT,
+            payload: {
+              instructions: gaps.instructions,
+              days: compact.days.filter((day) => gaps.days.includes(day.day)),
+              text: result.data.days.filter((day) => gaps.days.includes(day.day)),
+            },
+            cacheInput: { gapDays: gaps.days, placeIds: expected },
+            maxOutputTokens: REPAIR_MAX_OUTPUT_TOKENS,
+            tokenEstimate: 2_000,
+            budget,
+            validate: textIsUsable,
+          });
+          if (!repair.degraded) itineraryText = mergeText(result.data, repair.data);
+        }
+      }
+    }
+
+    // ---- Assemble the plan: text from the model, everything else computed ---
+    const text = itineraryText ? textByPlaceId(itineraryText.days) : new Map();
+    const assembledDays = assembleDays({
+      plannedDays,
+      targets,
+      text,
+      dayText: itineraryText?.days,
+      dates,
+      destinationName: destination?.name ?? tripRequest.to ?? "this trip",
+    });
+
+    const shell = planShell({
+      request: tripRequest,
+      destination: {
+        name: destination?.name ?? tripRequest.to ?? "Your destination",
+        region: destination?.region ?? "",
+        country: destination?.country ?? "India",
+      },
+      targets,
+      text: itineraryText,
+    });
+
     const googleBlock = hasRealPlaces
       ? {
-          requirement:
-            "Use only these places for tourist stops on the matching day. Keep the given order of each day's touristPlaces exactly. Do not add or rename any tourist place.",
-          days: plannedDays.map((day) => ({
-            ...placePayloadFor(day),
-            travelMinutes: routingOutcome?.coordById
-              ? travelMinutesForDay(day, routingOutcome.coordById, routingOutcome.matrix)
-              : [],
-          })),
-          backups: publicBackups(backups).slice(0, 8),
+          days: plannedDays.map((day) => placePayloadFor(day)),
         }
       : null;
 
-    const noInventedPlacesRule =
-      googleAttempted && !googleBlock
-        ? `
-NO REAL PLACES ARE AVAILABLE: Google Places returned nothing usable for this trip. Do not invent
-any tourist attraction, museum, fort, palace, viewpoint or business name. Use only a clearly
-generic phrase such as "a local market in the old town" or "a nearby viewpoint", and mark it as a
-generic suggestion. Prefer meals, rest and neighbourhood walks over named sights.`
-        : "";
-
-    const systemPrompt = googleBlock
-      ? `${ITINERARY_PROMPT}\n${PLACE_BACKED_RULES}`
-      : `${ITINERARY_PROMPT}${noInventedPlacesRule}`;
-
-    const payload = {
-      request: tripRequest,
-      chosenDestination: destination ?? null,
-      tripTargets: targetText,
-      targets: {
-        days: targets.days,
-        pace: targets.pace,
-        ageRule: targets.ageRule,
-        foodPerFullDay: targets.food.perFullDay,
-        foodMinimumPerDay: targets.food.minimumPerDay,
-        sightsPerDay: targets.sights.perDay,
-        sightsArrivalDeparture: targets.sights.arrivalDeparture,
-        sunriseAllowed: targets.sunrise.allowed,
-        sunriseMax: targets.sunrise.maxCount,
-        lateNightAllowed: targets.lateNight.allowed,
-        lateNightMax: targets.lateNight.maxCount,
-      },
-      ...(googleBlock ? { googlePlaces: googleBlock } : {}),
-    };
-
-    const ai = await generateStructured({
-      schema: tripPlanContentSchema,
-      systemPrompt,
-      payload,
-      research,
+    let content: TripPlanContent = normalizePlanContent({
+      ...shell,
+      days: assembledDays,
+      sources: research?.sources ?? [],
+      safety: { ...shell.safety, sources: research?.sources ?? [] },
+      placeSources: countPlaceSources(collectPlanPlaces({ ...shell, days: assembledDays })),
+      placesFallback: hasRealPlaces ? fallback : googleBlock ? fallback : "none",
     });
 
-    const normalized = normalizePlanContent({
-      ...ai.data,
-      sources: ai.sources,
-      safety: { ...ai.data.safety, sources: ai.sources },
-    });
-
-    const checked = googleBlock
-      ? enforcePlaceStopRules(normalized, plannedDays, targets.ageRule, {
-          strictDay: !reusable,
-        })
-      : { content: normalized, problems: [] as string[] };
-    if (checked.problems.length && process.env.NODE_ENV !== "production") {
-      console.warn(`[places] itinerary problems: ${checked.problems.join(" | ")}`);
+    // Place rules still apply: the model's text cannot add a place, and the
+    // deterministic fill covers any day that came back short.
+    if (googleBlock) {
+      const checked = enforcePlaceStopRules(content, plannedDays, targets.ageRule, {
+        strictDay: !reused,
+      });
+      if (checked.problems.length && process.env.NODE_ENV !== "production") {
+        console.warn(`[places] itinerary problems: ${checked.problems.join(" | ")}`);
+      }
+      content = {
+        ...checked.content,
+        days: checked.content.days.map((day) => {
+          const planned = plannedDays.find((candidate) => candidate.day === day.day);
+          if (!planned) return day;
+          const stops = allowedStopsForDay(planned);
+          return fillDayFromPlan(applyKnownPlaceMetadata(day, stops), planned);
+        }),
+      };
     }
 
-    const filledBeforeRepair = {
-      ...checked.content,
-      days: checked.content.days.map((day) => {
-        const planned = plannedDays.find((candidate) => candidate.day === day.day);
-        if (!planned) return day;
-        const stops = allowedStopsForDay(planned);
-        return fillDayFromPlan(applyKnownPlaceMetadata(day, stops), planned);
-      }),
-    };
-
-    const repaired = await repairTripContent({
-      content: filledBeforeRepair,
-      targets,
-      repair: async (gaps, content) => {
-        try {
-          const fix = await generateStructured({
-            schema: tripPlanContentSchema,
-            systemPrompt: googleBlock
-              ? `${REPAIR_PROMPT}\n${PLACE_BACKED_RULES}`
-              : `${REPAIR_PROMPT}${noInventedPlacesRule}`,
-            payload: {
-              tripTargets: targetText,
-              gaps,
-              plan: content,
-              ...(googleBlock ? { googlePlaces: googleBlock } : {}),
-            },
-            research,
-          });
-          return fix.data;
-        } catch {
-          return null;
-        }
-      },
-    });
-
-    const base = normalizePlanContent(repaired.content);
-    const repairedChecked = googleBlock
-      ? enforcePlaceStopRules(base, plannedDays, targets.ageRule, { strictDay: !reusable })
-      : { content: base, problems: [] as string[] };
-    if (repairedChecked.problems.length && process.env.NODE_ENV !== "production") {
-      console.warn(`[places] repaired plan problems: ${repairedChecked.problems.join(" | ")}`);
-    }
-
-    const filledDays = repairedChecked.content.days.map((day) => {
-      const planned = plannedDays.find((candidate) => candidate.day === day.day);
-      if (!planned) return day;
-      const stops = allowedStopsForDay(planned);
-      const withMetadata = applyKnownPlaceMetadata(day, stops);
-      return fillDayFromPlan(withMetadata, planned);
-    });
-    const finalContent = normalizePlanContent({
-      ...repairedChecked.content,
-      days: filledDays,
-      map: { center: null, pins: [] },
-      safety: { ...repairedChecked.content.safety, sources: base.sources },
-    });
-
+    // The routing layer owns every time and travel value. This is the same
+    // finalize step the previous pipeline used, so behaviour is unchanged.
     const routed = routingOutcome?.matrix && routingOutcome.routing
       ? finalizeRouting({
-          content: finalContent,
+          content,
           routingOutcome,
           plannedDays,
           pace: targets.pace,
           config: routingConfig(),
         })
-      : { content: finalContent, travelTotal: 0 };
+      : { content, travelTotal: 0 };
 
     const usedPlaces = collectPlanPlaces(routed.content);
 
-    if (process.env.NODE_ENV !== "production") {
-      const report = validateTripCounts(routed.content, targets);
-      console.info(
-        `[WanderWise plan] food=${report.totalFood}/${report.foodTarget} sights=${report.totalSights} gaps=${gapInstructions(report).length} repaired=${repaired.repairedByModel}`,
+    // ---- Degraded: return a complete plan built from templates ---------------
+    if (!itineraryText) {
+      const degradedContent = buildDegradedPlan({
+        request: tripRequest,
+        destination: {
+          name: destination?.name ?? tripRequest.to ?? "Your destination",
+          region: destination?.region ?? "",
+          country: destination?.country ?? "India",
+        },
+        targets,
+        plannedDays,
+        routedDays: new Map(
+          routed.content.days.map((day) => [day.day, day.items]),
+        ),
+        startDate: tripRequest.startDate ?? null,
+      });
+
+      const plan: TripPlan = tripPlanSchema.parse({
+        ...normalizePlanContent({ ...degradedContent, sources: research?.sources ?? [] }),
+        id: randomUUID(),
+        createdAt: new Date().toISOString(),
+        placePool: publicBackups(backups),
+        placeSources: countPlaceSources(usedPlaces),
+        placesRequestsUsed: requestsUsed,
+        placesFallback: fallback === "full" ? "full" : hasRealPlaces ? fallback : "none",
+        routing: routingOutcome?.routing ?? undefined,
+        degraded: true,
+        assumptions: [
+          ...degradedContent.assumptions,
+          ...(fallback !== "none"
+            ? [fallbackNote(fallback) ?? "Google Places did not return enough places for this trip."]
+            : []),
+        ],
+      });
+
+      return NextResponse.json(
+        {
+          plan,
+          generatedAt: plan.createdAt,
+          mock: false,
+          meta: {
+            degraded: true,
+            llmReason: llmReason ?? textMeta.reason ?? "text_unavailable",
+          },
+        },
+        { headers: NO_STORE },
       );
     }
 
@@ -424,6 +491,7 @@ generic suggestion. Prefer meals, rest and neighbourhood walks over named sights
       placesRequestsUsed: requestsUsed,
       placesFallback: hasRealPlaces ? fallback : googleBlock ? fallback : "none",
       routing: routingOutcome?.routing ?? undefined,
+      degraded: false,
       assumptions: [
         ...routed.content.assumptions,
         ...(shapeNotes ? [shapeNotes] : []),
@@ -434,16 +502,46 @@ generic suggestion. Prefer meals, rest and neighbourhood walks over named sights
     });
 
     console.info(
-      `[places] requests=${requestsUsed} pool=${plan.placePool?.length ?? 0} used=${usedPlaces.length} fallback=${fallback === "none" ? "no" : "yes"}`,
+      `[places] requests=${requestsUsed} pool=${plan.placePool?.length ?? 0} used=${usedPlaces.length} fallback=${fallback === "none" ? "no" : "yes"} llmCalls=${budget.used}`,
     );
 
     return NextResponse.json(
-      { plan, generatedAt: plan.createdAt, mock: false },
+      {
+        plan,
+        generatedAt: plan.createdAt,
+        mock: false,
+        meta: {
+          degraded: false,
+          llmReason: null,
+          model: textMeta.modelUsed,
+          cached: textMeta.fromCache,
+        },
+      },
       { headers: NO_STORE },
     );
   } catch (error) {
     return apiErrorResponse(error);
   }
+}
+
+/** Prefer the repaired day's text, keep the original wherever the repair is quiet. */
+function mergeText(original: ItineraryText, repair: ItineraryText): ItineraryText {
+  const repaired = new Map(repair.days.map((day) => [day.day, day]));
+  return {
+    ...original,
+    days: original.days.map((day) => {
+      const fixed = repaired.get(day.day);
+      return fixed && textIsUsable({ ...original, days: [fixed] }) ? fixed : day;
+    }),
+  };
+}
+
+function dateForDay(start: string | undefined, day: number): string | null {
+  if (!start) return null;
+  const date = new Date(`${start}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return null;
+  date.setUTCDate(date.getUTCDate() + day - 1);
+  return date.toISOString().slice(0, 10);
 }
 
 function mergePlannedDays(primary: PlannedDay[], secondary: PlannedDay[]): PlannedDay[] {

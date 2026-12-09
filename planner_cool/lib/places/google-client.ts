@@ -281,11 +281,11 @@ async function searchRaw(input: SearchInput): Promise<RawSearch> {
   if (existing) return existing;
 
   const attempt = async (): Promise<RawSearch> => {
-    const ticket = consumeDailyRequest(config.dailyLimit);
+    const ticket = await consumeDailyRequest(config.dailyLimit);
     if (!ticket.ok) {
       throw new PlacesError(
         "daily_limit",
-        "The process-local daily Google Places request limit was reached.",
+        "The daily Google Places request limit was reached.",
       );
     }
 

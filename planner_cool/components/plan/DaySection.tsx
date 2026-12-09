@@ -215,6 +215,10 @@ function ItemRow({
             </div>
           </div>
 
+          {item.description ? (
+            <p className="mt-1.5 text-xs leading-relaxed text-ink/80">{item.description}</p>
+          ) : null}
+
           {item.tip ? (
             <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
               <Lightbulb className="mt-0.5 h-3 w-3 shrink-0 text-ink" aria-hidden="true" />

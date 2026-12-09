@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { planPlaceSchema } from "@/lib/schemas/plan";
+import { planPlaceSchema, tripPlanSchema } from "@/lib/schemas/plan";
 import {
   ACCOMMODATION,
   ADVENTURE_LEVELS,
@@ -161,3 +161,17 @@ export const safetyRequestSchema = z
 export type DiscoverRequest = z.infer<typeof discoverRequestSchema>;
 export type PlanRequest = z.infer<typeof planRequestSchema>;
 export type SafetyRequest = z.infer<typeof safetyRequestSchema>;
+
+/**
+ * "Enhance descriptions" sends back the saved plan and its request, so the text
+ * call can run against the places that already exist. No new Places or OSRM
+ * requests are made.
+ */
+export const enhanceRequestSchema = z
+  .object({
+    plan: tripPlanSchema,
+    request: tripRequestSchema,
+  })
+  .strict();
+
+export type EnhanceRequest = z.infer<typeof enhanceRequestSchema>;

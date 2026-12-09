@@ -1,6 +1,8 @@
 import { formatINR } from "@/lib/budget";
 import { parseDateOnly, todayISO } from "@/lib/dates";
 import { extractTavily, searchTavily, type ResearchResult } from "@/lib/search/tavily";
+import { callLLM } from "@/lib/llm/gateway";
+import { COMBINED_ENRICHMENT_PROMPT } from "@/lib/ai/prompts/enrichment";
 import {
   BUS_DOMAINS,
   FLIGHT_DOMAINS,
@@ -8,7 +10,11 @@ import {
   HOTEL_DOMAINS,
   TRAIN_DOMAINS,
 } from "@/lib/ai/sources";
-import type { EnrichmentRequest } from "@/lib/schemas/enrichment";
+import {
+  combinedEnrichmentSchema,
+  type CombinedEnrichment,
+  type EnrichmentRequest,
+} from "@/lib/schemas/enrichment";
 
 const ENRICHMENT_TTL_MS = 30 * 60_000;
 
@@ -105,6 +111,111 @@ async function researchWithFallback(
   return { queries: [query], results: [], sources: [], searchedAt: new Date().toISOString() };
 }
 
+/**
+ * One Gemini call for all three enrichment sections.
+ *
+ * The Tavily searches stay separate and run in parallel: they hit different
+ * rate limits, they are not the bottleneck, and each section needs its own
+ * domains. Only the model call is merged, because the free tier limits requests
+ * per day, not tokens. The honesty rules are shared, so a single system
+ * instruction covers all three outputs.
+ */
+export async function runCombinedEnrichment(input: EnrichmentRequest): Promise<{
+  data: CombinedEnrichment | null;
+  sources: ResearchResult["sources"];
+  /** The per-section research, for callers that need it (hotel links). */
+  research: {
+    hotels: ResearchResult | null;
+    transport: ResearchResult | null;
+    food: ResearchResult | null;
+    merged: ResearchResult;
+  };
+  degraded: boolean;
+}> {
+  const [hotels, transport, food] = await Promise.all([
+    researchForHotels(input).catch(() => null),
+    researchForTransport(input).catch(() => null),
+    researchForFood(input).catch(() => null),
+  ]);
+
+  const merged = mergeResearch(
+    [hotels, transport, food].filter((group): group is ResearchResult => group !== null),
+  );
+  if (!merged.results.length) {
+    return {
+      data: null,
+      sources: [],
+      research: { hotels, transport, food, merged },
+      degraded: true,
+    };
+  }
+
+  const result = await callLLM({
+    task: "enrichment",
+    schema: combinedEnrichmentSchema,
+    systemPrompt: COMBINED_ENRICHMENT_PROMPT,
+    payload: {
+      destination: input.destination,
+      from: input.from ?? null,
+      days: input.days,
+      people: input.people ?? 1,
+      startDate: input.startDate ?? null,
+      travelType: input.travelType ?? null,
+      travelModes: input.travelModes ?? [],
+      accommodation: input.accommodation ?? [],
+      foodPreference: input.foodPreference ?? null,
+      dietaryRestriction: input.dietaryRestriction ?? null,
+      allergies: input.allergies ?? null,
+      pace: input.pace ?? null,
+      budget: input.budget ?? null,
+      budgetMode: input.budgetMode ?? null,
+      tripTargets: input.tripTargets ?? null,
+      /**
+       * Research grouped by section instead of one flat pool.
+       *
+       * A single merged list of 29 unrelated pages made the model answer with
+       * three empty sections: it could not tell hotel pages from train pages.
+       * The old per-section calls each saw only their own results, and this
+       * preserves that clarity with one call.
+       */
+      research: sectionResearch({ hotels, transport, food }),
+    },
+    maxOutputTokens: 6_144,
+  });
+
+  return {
+    data: result.degraded ? null : result.data,
+    sources: merged.sources,
+    research: { hotels, transport, food, merged },
+    degraded: result.degraded,
+  };
+}
+
+/**
+ * Research grouped by the section it belongs to, trimmed for a small prompt.
+ * Each group keeps its most relevant results, so the model can tell hotel pages
+ * from train pages without a 29-page wall of text.
+ */
+function sectionResearch(groups: {
+  hotels: ResearchResult | null;
+  transport: ResearchResult | null;
+  food: ResearchResult | null;
+}): Record<string, { title: string; url: string; content: string; date?: string }[]> {
+  const pick = (group: ResearchResult | null, limit: number) =>
+    (group?.results ?? []).slice(0, limit).map((result) => ({
+      title: result.title,
+      url: result.url,
+      content: result.content.slice(0, 900),
+      ...(result.publishedDate ? { date: result.publishedDate } : {}),
+    }));
+
+  return {
+    hotels: pick(groups.hotels, 6),
+    transport: pick(groups.transport, 6),
+    food: pick(groups.food, 6),
+  };
+}
+
 function mergeResearch(groups: ResearchResult[]): ResearchResult {
   const seen = new Set<string>();
   const results = [];
@@ -122,6 +233,8 @@ function mergeResearch(groups: ResearchResult[]): ResearchResult {
     searchedAt: new Date().toISOString(),
   };
 }
+
+export { mergeResearch };
 
 export function queriesForHotels(input: EnrichmentRequest): string[] {
   const styles = input.accommodation?.filter((style) => style !== "Any").join(" ") ?? "";
