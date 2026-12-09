@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 
 import { runDiscover, runEnhance, runPlan, runWhatIf, surpriseRequest } from "@/lib/client/api";
+import { getTripTargets } from "@/lib/ai/trip-targets";
+import { computeBudget, computationToBudget } from "@/lib/budget/compute";
 import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
@@ -43,6 +45,7 @@ import {
   FoodDetailsSection,
   HotelsSection,
   TransportDetailsSection,
+  type SavedEnrichment,
 } from "@/components/plan/EnrichmentSections";
 import { SafetySection } from "@/components/plan/SafetySection";
 import { Checklist } from "@/components/plan/Checklist";
@@ -176,6 +179,58 @@ export function PlanView({
       setActionLoading(null);
       actionController.current = null;
     }
+  }
+
+  /**
+   * Store the enrichment on the trip so reopening it costs no request. The
+   * budget is also recomputed from the found values, with no model call.
+   */
+  function handleEnrichmentLoaded(value: SavedEnrichment) {
+    const hotelPrices = (value.hotels as { pricePerNight?: number | null; priceStatus?: string; sourceUrl?: string | null }[])
+      .filter((option) => typeof option.pricePerNight === "number" && option.pricePerNight > 0)
+      .map((option) => option.pricePerNight as number);
+    const fares = (value.transport as { fare?: number | null }[])
+      .map((option) => option.fare)
+      .filter((fare): fare is number => typeof fare === "number" && fare > 0);
+    const mealPrices = (value.food.days as {
+      breakfast?: { typicalPrice?: number | null };
+      lunch?: { typicalPrice?: number | null };
+      dinner?: { typicalPrice?: number | null };
+      snacks?: { typicalPrice?: number | null };
+    }[])
+      .flatMap((day) => [day.breakfast, day.lunch, day.dinner, day.snacks])
+      .map((place) => place?.typicalPrice)
+      .filter((price): price is number => typeof price === "number" && price > 0);
+
+    const computation = computeBudget({
+      request: trip.request,
+      targets: getTripTargets({ ...trip.request, days: plan.facts.days }),
+      enrichment: {
+        hotelNightFound: hotelPrices.length ? Math.min(...hotelPrices) : null,
+        hotelNightSource:
+          (value.hotels as { sourceUrl?: string | null; pricePerNight?: number | null }[]).find(
+            (option) => option.pricePerNight === Math.min(...hotelPrices),
+          )?.sourceUrl ?? null,
+        transportFound: fares.length ? Math.min(...fares) : null,
+        mealFound: mealPrices.length
+          ? Math.round(mealPrices.reduce((sum, price) => sum + price, 0) / mealPrices.length)
+          : null,
+      },
+    });
+
+    const next: TripPlan = {
+      ...plan,
+      enrichment: value as TripPlan["enrichment"],
+      budget: {
+        ...computationToBudget(
+          computation,
+          plan.budget.style,
+          Math.max(1, plan.facts.travellers),
+        ),
+        cutCosts: plan.budget.cutCosts,
+      },
+    };
+    onPlanChange(next);
   }
 
   async function enhanceDescriptions() {
@@ -558,9 +613,20 @@ export function PlanView({
             plan={plan}
             request={trip.request}
             onPlanChange={onPlanChange}
+            onEnrichmentLoaded={handleEnrichmentLoaded}
           />
-          <HotelsSection plan={plan} request={trip.request} onPlanChange={onPlanChange} />
-          <FoodDetailsSection plan={plan} request={trip.request} onPlanChange={onPlanChange} />
+          <HotelsSection
+            plan={plan}
+            request={trip.request}
+            onPlanChange={onPlanChange}
+            onEnrichmentLoaded={handleEnrichmentLoaded}
+          />
+          <FoodDetailsSection
+            plan={plan}
+            request={trip.request}
+            onPlanChange={onPlanChange}
+            onEnrichmentLoaded={handleEnrichmentLoaded}
+          />
           <BudgetSection
             plan={plan}
             onPlanChange={onPlanChange}

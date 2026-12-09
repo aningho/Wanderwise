@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       const allowed = allowedSourceUrls(combined.sources);
       // Gemini may only organise what the research said. It never supplies
       // links, ids or price sources — those are added below from real data.
-      aiOptions = combined.data.hotels.options.slice(0, 3).map((option) => ({
+      aiOptions = combined.data.hotels.items.slice(0, 3).map((option) => ({
         ...option,
         reviewHighlights: option.reviewHighlights.slice(0, 3),
         amenities: option.amenities.slice(0, 4),

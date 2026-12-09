@@ -1,4 +1,5 @@
 import { money } from "@/lib/budget";
+import { computeBudget, computationToBudget } from "@/lib/budget/compute";
 import { addDays } from "@/lib/dates";
 import type { PlannedDay } from "@/lib/places/types";
 import type {
@@ -119,16 +120,11 @@ export function buildDegradedPlan(input: {
       dietaryNotes: [],
     },
     budget: {
-      style: input.request.budgetStyle ?? "Balanced",
-      currency: "INR",
-      lines: [],
-      totalPerPerson: money(0),
-      totalGroup: money(0),
-      emergencyReserve: money(0),
-      target: input.request.budget ?? null,
-      targetMode: input.request.budgetMode ?? null,
-      status: "none",
-      overBy: null,
+      ...computationToBudget(
+        computeBudget({ request: input.request, targets: input.targets }),
+        input.request.budgetStyle ?? "Balanced",
+        input.request.people ?? 1,
+      ),
       cutCosts: [],
     },
     safety: {

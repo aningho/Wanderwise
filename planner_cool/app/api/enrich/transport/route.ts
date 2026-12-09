@@ -56,13 +56,13 @@ export async function POST(request: Request) {
     // One Gemini call fills hotels, transport and food. The route still returns
     // only its own section, so the three endpoints stay independent.
     const combined = await runCombinedEnrichment(parsed.data);
-    if (!combined.data) {
+    if (!combined.data.transport.items.length) {
       return unavailable("We couldn't find live transport options for this trip.");
     }
 
     const allowed = allowedSourceUrls(combined.sources);
 
-    const options = combined.data.transport.options.slice(0, 12).map((option) => {
+    const options = combined.data.transport.items.slice(0, 12).map((option) => {
       const cheapestFare = option.fares
         .map((fare) => fare.price)
         .filter((price): price is number => typeof price === "number")

@@ -2,33 +2,49 @@ import { z } from "zod";
 
 import { sourceSchema, type Source } from "@/lib/schemas/plan";
 
+/**
+ * These schemas are converted to JSON Schema and sent to Gemini as
+ * `responseSchema`, so they may only use constructs zod can represent there:
+ * objects, arrays, strings, numbers, booleans, enums, unions, nullable and
+ * optional. `.transform()` and `.preprocess()` are NOT representable and make
+ * the whole request throw, so all normalisation lives in
+ * lib/enrichment/sanitize.ts instead.
+ */
+
 export const priceStatusSchema = z.enum(["found", "estimate", "na"]);
 export type PriceStatus = z.infer<typeof priceStatusSchema>;
 
-const nullableString = z.string().nullable();
 const nullableNumber = z.number().nullable();
 
+/** A value the model may omit entirely. */
+const optionalText = z.string().nullable().optional();
+const optionalNumber = z.number().nullable().optional();
+const optionalStringArray = z.array(z.string()).optional();
+const optionalFareArray = z
+  .array(z.object({ travelClass: z.string(), price: nullableNumber }))
+  .optional();
+
 /**
- * What Gemini is allowed to fill in. Deliberately narrower than the public
- * hotel type: the model must never invent a MakeMyTrip id, link kind or price
- * source. Those are added by our own code from real data.
+ * One hotel card. Every field the model can omit is optional, so a single
+ * missing value cannot fail the section: the sanitizer turns a missing price into
+ * `na`, drops an unusable item, and re-checks the honesty rules.
  */
 export const hotelAiOptionSchema = z.object({
-  tier: z.enum(["Budget", "Best value", "Comfort"]),
+  tier: z.string(),
   name: z.string(),
-  stars: nullableNumber,
-  guestRating: nullableNumber,
-  reviewCount: nullableNumber,
-  area: nullableString,
-  pricePerNight: nullableNumber,
-  totalForStay: nullableNumber,
-  priceStatus: priceStatusSchema,
-  amenities: z.array(z.string()),
-  reviewHighlights: z.array(z.string()),
-  bookingUrl: nullableString,
-  sourceName: nullableString,
-  sourceUrl: nullableString,
-  checkedAt: nullableString,
+  stars: optionalNumber,
+  guestRating: optionalNumber,
+  reviewCount: optionalNumber,
+  area: optionalText,
+  pricePerNight: optionalNumber,
+  totalForStay: optionalNumber,
+  priceStatus: z.string(),
+  amenities: optionalStringArray,
+  reviewHighlights: optionalStringArray,
+  bookingUrl: optionalText,
+  sourceName: optionalText,
+  sourceUrl: optionalText,
+  checkedAt: optionalText,
 });
 
 export const hotelOptionSchema = hotelAiOptionSchema.extend({
@@ -66,23 +82,23 @@ export const transportFareSchema = z.object({
 });
 
 export const transportOptionSchema = z.object({
-  direction: z.enum(["outbound", "return"]),
-  mode: transportModeSchema,
+  direction: z.string(),
+  mode: z.string(),
   name: z.string(),
-  number: nullableString,
-  operator: nullableString,
-  busType: nullableString,
-  airline: nullableString,
-  departure: nullableString,
-  arrival: nullableString,
-  duration: nullableString,
-  runsOn: nullableString,
-  fare: nullableNumber,
-  fares: z.array(transportFareSchema),
-  bookingUrl: nullableString,
-  sourceName: nullableString,
-  sourceUrl: nullableString,
-  checkedAt: nullableString,
+  number: optionalText,
+  operator: optionalText,
+  busType: optionalText,
+  airline: optionalText,
+  departure: optionalText,
+  arrival: optionalText,
+  duration: optionalText,
+  runsOn: optionalText,
+  fare: optionalNumber,
+  fares: optionalFareArray,
+  bookingUrl: optionalText,
+  sourceName: optionalText,
+  sourceUrl: optionalText,
+  checkedAt: optionalText,
 });
 
 export const transportContentSchema = z.object({
@@ -97,32 +113,32 @@ export const transportResultSchema = transportContentSchema.extend({
 
 export const foodPlaceSchema = z.object({
   name: z.string(),
-  type: z.enum(["restaurant", "street food", "cafe", "dhaba", "sweet shop"]),
-  area: nullableString,
-  cuisine: nullableString,
-  vegFriendly: z.enum(["yes", "no", "unknown"]),
-  famousFor: z.array(z.string()),
-  typicalPrice: nullableNumber,
-  priceUnit: z.enum(["per dish", "per person", "for two"]).nullable(),
-  priceStatus: priceStatusSchema,
-  rating: nullableNumber,
-  mapsLink: nullableString,
-  sourceName: nullableString,
-  sourceUrl: nullableString,
-  checkedAt: nullableString,
+  type: z.string(),
+  area: optionalText,
+  cuisine: optionalText,
+  vegFriendly: z.string().optional(),
+  famousFor: optionalStringArray,
+  typicalPrice: optionalNumber,
+  priceUnit: z.string().nullable().optional(),
+  priceStatus: z.string().optional(),
+  rating: optionalNumber,
+  mapsLink: optionalText,
+  sourceName: optionalText,
+  sourceUrl: optionalText,
+  checkedAt: optionalText,
 });
 
 export const foodDaySchema = z.object({
   day: z.number().int(),
-  breakfast: foodPlaceSchema.nullable(),
-  lunch: foodPlaceSchema.nullable(),
-  dinner: foodPlaceSchema.nullable(),
-  snacks: foodPlaceSchema.nullable(),
+  breakfast: foodPlaceSchema.nullable().optional(),
+  lunch: foodPlaceSchema.nullable().optional(),
+  dinner: foodPlaceSchema.nullable().optional(),
+  snacks: foodPlaceSchema.nullable().optional(),
 });
 
 export const foodContentSchema = z.object({
-  mustTry: z.array(z.string()),
-  days: z.array(foodDaySchema),
+  mustTry: z.array(z.string()).optional(),
+  days: z.array(foodDaySchema).optional(),
 });
 
 export const foodResultSchema = foodContentSchema.extend({
@@ -134,9 +150,8 @@ export const foodResultSchema = foodContentSchema.extend({
 /**
  * One combined schema for all three enrichment sections.
  *
- * Hotels, transport and food used to be three separate Gemini calls started at
- * once. They research different sources but have the same honesty rules, so one
- * call returning one object is cheaper and can never half-fail.
+ * Sections are still validated one by one in lib/enrichment/sanitize.ts: this is
+ * only the wire shape that Gemini has to answer.
  */
 export const combinedEnrichmentSchema = z.object({
   hotels: hotelsContentSchema,
@@ -174,6 +189,11 @@ export const enrichmentRequestSchema = z
     // Part 4: the planner targets let the food search aim for enough places.
     pace: z.string().optional(),
     interests: z.array(z.string()).optional(),
+    /**
+     * Food names the plan already holds (Places results), so the deterministic
+     * fallback can reuse them instead of naming a restaurant itself.
+     */
+    foodNames: z.array(z.string().trim().max(120)).max(40).optional(),
     tripTargets: z
       .object({
         foodPerFullDay: z.number().int().min(2).max(6),
@@ -187,11 +207,103 @@ export const enrichmentRequestSchema = z
   })
   .strict();
 
-export type HotelOption = z.infer<typeof hotelOptionSchema>;
-export type HotelsResult = z.infer<typeof hotelsResultSchema>;
-export type TransportOption = z.infer<typeof transportOptionSchema>;
-export type TransportResult = z.infer<typeof transportResultSchema>;
-export type FoodPlace = z.infer<typeof foodPlaceSchema>;
-export type FoodDay = z.infer<typeof foodDaySchema>;
-export type FoodResult = z.infer<typeof foodResultSchema>;
+/**
+ * The card shapes the UI and the routes consume. The sanitizer always fills
+ * every field, so a caller never guards for `undefined`.
+ *
+ * These mirror lib/enrichment/sanitize.ts; they live here so the UI can import
+ * them without depending on the engine.
+ */
+export type CleanHotel = {
+  tier: "Budget" | "Best value" | "Comfort";
+  name: string;
+  stars: number | null;
+  guestRating: number | null;
+  reviewCount: number | null;
+  area: string | null;
+  pricePerNight: number | null;
+  totalForStay: number | null;
+  priceStatus: "found" | "estimate" | "na";
+  amenities: string[];
+  reviewHighlights: string[];
+  bookingUrl: string | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
+  checkedAt: string | null;
+  mmtHotelId?: string | null;
+  taxesAndFees?: number | null;
+  bookingUrlKind?: "hotel" | "search";
+  priceSource?: "browser" | "search";
+  ratingScale?: number | null;
+  ratingLabel?: string | null;
+};
+
+export type CleanTransport = {
+  direction: "outbound" | "return";
+  mode: "Train" | "Bus" | "Flight";
+  name: string;
+  number: string | null;
+  operator: string | null;
+  busType: string | null;
+  airline: string | null;
+  departure: string | null;
+  arrival: string | null;
+  duration: string | null;
+  runsOn: string | null;
+  fare: number | null;
+  fares: { travelClass: string; price: number | null }[];
+  bookingUrl: string | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
+  checkedAt: string | null;
+};
+
+export type CleanFoodPlace = {
+  name: string;
+  type: string;
+  area: string | null;
+  cuisine: string | null;
+  vegFriendly: "yes" | "no" | "unknown";
+  famousFor: string[];
+  typicalPrice: number | null;
+  priceUnit: "per dish" | "per person" | "for two" | null;
+  priceStatus: "found" | "estimate" | "na";
+  rating: number | null;
+  mapsLink: string | null;
+  sourceName: string | null;
+  sourceUrl: string | null;
+  checkedAt: string | null;
+};
+
+export type CleanFoodDay = {
+  day: number;
+  breakfast: CleanFoodPlace | null;
+  lunch: CleanFoodPlace | null;
+  dinner: CleanFoodPlace | null;
+  snacks: CleanFoodPlace | null;
+};
+
+export type HotelOption = z.infer<typeof hotelOptionSchema> & CleanHotel;
+export type HotelsResult = {
+  options: CleanHotel[];
+  sources: Source[];
+  checkedAt: string;
+  note: string | null;
+};
+export type TransportOption = z.infer<typeof transportOptionSchema> & CleanTransport;
+export type TransportResult = {
+  options: CleanTransport[];
+  sources: Source[];
+  checkedAt: string;
+  note: string | null;
+};
+export type FoodPlace = z.infer<typeof foodPlaceSchema> & CleanFoodPlace;
+export type FoodDay = CleanFoodDay;
+export type FoodResult = {
+  mustTry: string[];
+  days: CleanFoodDay[];
+  sources: Source[];
+  checkedAt: string;
+  note: string | null;
+};
 export type EnrichmentRequest = z.infer<typeof enrichmentRequestSchema>;

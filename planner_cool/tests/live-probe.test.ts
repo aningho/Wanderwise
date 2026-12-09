@@ -109,13 +109,13 @@ describe("live plan probe", () => {
       );
       console.log(
         "hotels",
-        result.data?.hotels.options.length ?? 0,
+        result.data.hotels.items.length,
         "transport",
-        result.data?.transport.options.length ?? 0,
+        result.data.transport.items.length,
         "food days",
-        result.data?.food.days.length ?? 0,
+        result.data.food.items.length,
       );
-      for (const option of result.data?.hotels.options.slice(0, 2) ?? []) {
+      for (const option of result.data.hotels.items.slice(0, 2)) {
         console.log(`   hotel ${option.tier}: ${option.name} status=${option.priceStatus}`);
       }
     },

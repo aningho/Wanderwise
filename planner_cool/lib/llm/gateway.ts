@@ -65,6 +65,12 @@ export type StructuredRequest<S extends z.ZodType, T> = {
    * invalid output and triggers one escalation.
    */
   validate?: (data: z.output<S>) => boolean;
+  /**
+   * Only write the answer to the cache when this returns true. Used to keep an
+   * empty-but-schema-valid answer (three empty enrichment sections) out of the
+   * 48-hour cache, where it would be served as if it were a real result.
+   */
+  cacheWhen?: (data: z.output<S>) => boolean;
   /** Transform the parsed data before it is cached and returned. */
   sanitize?: (data: z.output<S>) => T;
 };
@@ -362,14 +368,19 @@ export async function callLLM<S extends z.ZodType, T = z.output<S>>(
       if (request.budget) spendBudget(request.budget);
 
       const data = request.sanitize ? request.sanitize(resolved.data) : (resolved.data as T);
-      writeMemoryCache(key, data, ttl);
-      void writeSharedCache({
-        key,
-        task,
-        promptVersion: config.promptVersion,
-        value: data,
-        ttlMs: ttl,
-      });
+
+      // A caller may veto caching (an empty answer is not a result).
+      const cacheable = request.cacheWhen ? request.cacheWhen(resolved.data) : true;
+      if (cacheable) {
+        writeMemoryCache(key, data, ttl);
+        void writeSharedCache({
+          key,
+          task,
+          promptVersion: config.promptVersion,
+          value: data,
+          ttlMs: ttl,
+        });
+      }
 
       emitTelemetry({
         task,
@@ -660,6 +671,61 @@ type ModelOutcome<S extends z.ZodType> =
   | { kind: "error"; failure: LlmFailure };
 
 /**
+ * Salvage JSON that was cut off at the output cap.
+ *
+ * A truncated object is usually still mostly valid: closing the open string,
+ * then the open brackets, recovers every complete item before the cut. This is
+ * local, costs no API call, and the caller still validates the result.
+ */
+export function repairTruncatedJson(text: string): unknown | null {
+  let candidate = text.trim();
+  if (!candidate) return null;
+
+  // Drop a dangling key or partial value after the last complete one.
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const stack: string[] = [];
+    let inString = false;
+    let escaped = false;
+
+    for (let index = 0; index < candidate.length; index += 1) {
+      const char = candidate[index];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === "{" || char === "[") stack.push(char === "{" ? "}" : "]");
+      else if (char === "}" || char === "]") stack.pop();
+    }
+
+    let repaired = candidate;
+    if (inString) repaired += '"';
+    repaired = repaired.replace(/[,:\s]+$/, "");
+    if (/["{,[]\s*$/.test(repaired)) {
+      // The cut landed right after a separator; undo it.
+      repaired = repaired.replace(/[,]\s*$/, "");
+    }
+    repaired += stack.reverse().join("");
+
+    try {
+      return JSON.parse(repaired);
+    } catch {
+      // Remove the last incomplete token and try again.
+      const lastComma = Math.max(
+        candidate.lastIndexOf(","),
+        candidate.lastIndexOf("{"),
+        candidate.lastIndexOf("["),
+      );
+      if (lastComma <= 0) return null;
+      candidate = candidate.slice(0, lastComma);
+    }
+  }
+  return null;
+}
+
+/**
  * One network call to one model, plus schema and semantic validation.
  * Never retries on its own.
  */
@@ -708,9 +774,17 @@ async function callModelOnce<S extends z.ZodType>(input: {
 
   const truncated = response.candidates?.[0]?.finishReason === "MAX_TOKENS";
 
-  // A truncated answer is never worth retrying or escalating: the response was
-  // cut at the output cap, and every model shares that cap.
+  // A truncated answer is never worth another API call: the response was cut at
+  // the output cap. Try to close the JSON locally first; a schema-valid salvage
+  // is accepted, and anything else is reported as a truncation.
   if (truncated) {
+    const salvaged = response.text ? repairTruncatedJson(response.text) : null;
+    if (salvaged !== null) {
+      const parsed = request.schema.safeParse(salvaged);
+      if (parsed.success) {
+        return { kind: "ok", data: parsed.data, usage };
+      }
+    }
     return {
       kind: "error",
       failure: {

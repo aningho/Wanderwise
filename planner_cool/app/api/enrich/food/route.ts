@@ -53,12 +53,12 @@ export async function POST(request: Request) {
     // One combined Gemini call fills hotels, transport and food; this route
     // returns only the food section.
     const combined = await runCombinedEnrichment(parsed.data);
-    if (!combined.data) {
+    if (!combined.data.usable) {
       return unavailable("We couldn't find live food recommendations for this trip.");
     }
 
     const allowed = allowedSourceUrls(combined.sources);
-    const cleanPlace = (place: (typeof combined.data.food.days)[number]["breakfast"]) => {
+    const cleanPlace = (place: (typeof combined.data.food.items)[number]["breakfast"]) => {
       if (!place) return null;
       const sourceUrl = verifiedUrl(place.sourceUrl, allowed);
       return {
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
 
     const result: FoodResult = {
       mustTry: combined.data.food.mustTry.slice(0, 5),
-      days: combined.data.food.days.map((day) => {
+      days: combined.data.food.items.map((day) => {
         const breakfast = cleanPlace(day.breakfast) ?? localDishPlace(0);
         const lunch = cleanPlace(day.lunch) ?? localDishPlace(1);
         const dinner = cleanPlace(day.dinner) ?? localDishPlace(2);
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
       }),
       sources: combined.sources,
       checkedAt: todayISO(),
-      note: combined.data.food.days.length
+      note: combined.data.food.items.length
         ? "Prices seen on this date. Please confirm with the restaurant before paying."
         : "We couldn't find live restaurant details for this trip.",
     };

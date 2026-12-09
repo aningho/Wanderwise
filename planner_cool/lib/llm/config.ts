@@ -29,6 +29,13 @@ export type LlmConfig = {
   requestTimeoutMs: number;
   /** Total time one callLLM may spend across the chain, including waits. */
   callDeadlineMs: number;
+  /** Caps that keep the combined enrichment answer short and cheap. */
+  enrichment: {
+    maxHotels: number;
+    maxTransport: number;
+    maxFoodDays: number;
+    maxOutputTokens: number;
+  };
   usageStore: "supabase" | "memory";
   promptVersion: string;
   cacheTtlMs: {
@@ -43,7 +50,9 @@ const HOUR = 60 * 60_000;
 
 export function llmConfig(): LlmConfig {
   const store = (process.env.LLM_USAGE_STORE ?? "memory").trim().toLowerCase();
-  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-09.1").trim();
+  // Bumped for the per-section enrichment validation. The old version cached
+  // all-or-nothing answers, including empty ones, under a different key.
+  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-09.2").trim();
 
   return {
     modelChain: llmModelChain(),
@@ -53,6 +62,14 @@ export function llmConfig(): LlmConfig {
     maxWaitMs: readInteger("LLM_MAX_WAIT_MS", 8_000, 0, 60_000),
     requestTimeoutMs: readInteger("LLM_REQUEST_TIMEOUT_MS", 45_000, 5_000, 180_000),
     callDeadlineMs: readInteger("LLM_CALL_DEADLINE_MS", 100_000, 10_000, 600_000),
+    enrichment: {
+      // Three tiers are enough; a fourth is a "nice to have" that lengthens the
+      // answer and risks a truncation.
+      maxHotels: readInteger("LLM_ENRICH_MAX_HOTELS", 4, 1, 10),
+      maxTransport: readInteger("LLM_ENRICH_MAX_TRANSPORT", 4, 1, 12),
+      maxFoodDays: readInteger("LLM_ENRICH_MAX_FOOD_DAYS", 21, 1, 21),
+      maxOutputTokens: readInteger("LLM_ENRICH_MAX_OUTPUT_TOKENS", 6_144, 1_024, 32_768),
+    },
     usageStore: store === "supabase" ? "supabase" : "memory",
     promptVersion,
     cacheTtlMs: {

@@ -2,6 +2,8 @@ import { formatINR } from "@/lib/budget";
 import { parseDateOnly, todayISO } from "@/lib/dates";
 import { extractTavily, searchTavily, type ResearchResult } from "@/lib/search/tavily";
 import { callLLM } from "@/lib/llm/gateway";
+import { createBudget, type CallBudget } from "@/lib/llm/budget";
+import { llmConfig } from "@/lib/llm/config";
 import { COMBINED_ENRICHMENT_PROMPT } from "@/lib/ai/prompts/enrichment";
 import {
   BUS_DOMAINS,
@@ -12,11 +14,47 @@ import {
 } from "@/lib/ai/sources";
 import {
   combinedEnrichmentSchema,
-  type CombinedEnrichment,
   type EnrichmentRequest,
 } from "@/lib/schemas/enrichment";
+import {
+  sanitizeCombined,
+  type SanitizedEnrichment,
+  type SectionStatus,
+} from "@/lib/enrichment/sanitize";
+import { buildFallbackEnrichment } from "@/lib/enrichment/fallback";
 
 const ENRICHMENT_TTL_MS = 30 * 60_000;
+
+/**
+ * The engine's answer, always populated.
+ *
+ * `data.usable` is the honest signal: a section with no usable items is `failed`,
+ * and a section filled from the deterministic table is `degraded`. Never null,
+ * so a caller cannot mistake "no model" for "nothing to show".
+ */
+export type EnrichmentResult = {
+  data: SanitizedEnrichment;
+  sources: ResearchResult["sources"];
+  research: {
+    hotels: ResearchResult | null;
+    transport: ResearchResult | null;
+    food: ResearchResult | null;
+    merged: ResearchResult;
+  };
+  /** True when any section came from the deterministic table. */
+  fallback: boolean;
+  degraded: boolean;
+  telemetry: {
+    sections: string[];
+    tavilyCalls: number;
+    geminiCalls: number;
+    cacheHit: boolean;
+    issues: string[];
+  };
+};
+
+/** Tavily search count for the one telemetry line. Reset per request. */
+let tavilyCallsInFlight = 0;
 
 function monthYear(input: EnrichmentRequest): string {
   const parsed = parseDateOnly(input.startDate) ?? parseDateOnly(todayISO());
@@ -71,6 +109,7 @@ async function researchWithFallback(
   attempts.push([]);
 
   for (const domains of attempts) {
+    tavilyCallsInFlight += 1;
     const research = await searchTavily([query], {
       maxResults,
       includeDomains: domains.length ? domains : undefined,
@@ -112,42 +151,81 @@ async function researchWithFallback(
 }
 
 /**
- * One Gemini call for all three enrichment sections.
+ * One Gemini call for all three enrichment sections, with per-section salvage.
  *
- * The Tavily searches stay separate and run in parallel: they hit different
- * rate limits, they are not the bottleneck, and each section needs its own
- * domains. Only the model call is merged, because the free tier limits requests
- * per day, not tokens. The honesty rules are shared, so a single system
- * instruction covers all three outputs.
+ * The Tavily searches stay separate and run in parallel: they hit different rate
+ * limits, they are not the bottleneck, and each section needs its own domains.
+ * Only the model call is merged, because the free tier limits requests per day.
+ *
+ * The budget is created HERE, not inherited from plan generation, so a plan that
+ * spent its three calls cannot block enrichment.
  */
-export async function runCombinedEnrichment(input: EnrichmentRequest): Promise<{
-  data: CombinedEnrichment | null;
-  sources: ResearchResult["sources"];
-  /** The per-section research, for callers that need it (hotel links). */
-  research: {
-    hotels: ResearchResult | null;
-    transport: ResearchResult | null;
-    food: ResearchResult | null;
-    merged: ResearchResult;
-  };
-  degraded: boolean;
-}> {
+export async function runCombinedEnrichment(
+  input: EnrichmentRequest,
+  options: { budget?: CallBudget; foodNames?: string[] } = {},
+): Promise<EnrichmentResult> {
+  const config = llmConfig();
+  const budget = options.budget ?? createBudget("enrichment", config.maxEnrichmentCalls);
+  tavilyCallsInFlight = 0;
+
   const [hotels, transport, food] = await Promise.all([
     researchForHotels(input).catch(() => null),
     researchForTransport(input).catch(() => null),
     researchForFood(input).catch(() => null),
   ]);
+  const tavilyCalls = tavilyCallsInFlight;
 
   const merged = mergeResearch(
     [hotels, transport, food].filter((group): group is ResearchResult => group !== null),
   );
-  if (!merged.results.length) {
+  const research = { hotels, transport, food, merged };
+
+  const fallbackResult = (degraded: boolean, issues: string[]): EnrichmentResult => {
+    const fallback = buildFallbackEnrichment({
+      request: input,
+      research,
+      // The plan's own food names are always available, even when the caller
+      // did not pass an explicit list.
+      foodNames: options.foodNames ?? input.foodNames,
+    });
     return {
-      data: null,
-      sources: [],
-      research: { hotels, transport, food, merged },
-      degraded: true,
+      data: {
+        hotels: {
+          status: fallback.hotels.length ? "degraded" : "failed",
+          items: fallback.hotels,
+          issues,
+        },
+        transport: {
+          status: fallback.transport.length ? "degraded" : "failed",
+          items: fallback.transport,
+          issues,
+        },
+        food: {
+          status: fallback.food.length ? "degraded" : "failed",
+          items: fallback.food,
+          issues,
+          mustTry: fallback.mustTry,
+        },
+        usable: Boolean(
+          fallback.hotels.length || fallback.transport.length || fallback.food.length,
+        ),
+      },
+      sources: merged.sources,
+      research,
+      fallback: true,
+      degraded,
+      telemetry: {
+        sections: ["hotels", "transport", "food"],
+        tavilyCalls,
+        geminiCalls: 0,
+        cacheHit: false,
+        issues,
+      },
     };
+  };
+
+  if (!merged.results.length) {
+    return fallbackResult(true, ["no Tavily results"]);
   }
 
   const result = await callLLM({
@@ -175,19 +253,80 @@ export async function runCombinedEnrichment(input: EnrichmentRequest): Promise<{
        *
        * A single merged list of 29 unrelated pages made the model answer with
        * three empty sections: it could not tell hotel pages from train pages.
-       * The old per-section calls each saw only their own results, and this
-       * preserves that clarity with one call.
        */
       research: sectionResearch({ hotels, transport, food }),
     },
-    maxOutputTokens: 6_144,
+    budget,
+    maxOutputTokens: config.enrichment.maxOutputTokens,
+    // Never cache an answer that carries no usable section.
+    cacheWhen: (data) => sanitizeCombined(data).usable,
   });
 
+  if (result.degraded) {
+    return fallbackResult(true, [result.degradedReason ?? "degraded"]);
+  }
+
+  // Per-section validation. A bad hotel costs that hotel, never the request.
+  const sanitized = sanitizeCombined(result.data);
+  const issues = [
+    ...sanitized.hotels.issues,
+    ...sanitized.transport.issues,
+    ...sanitized.food.issues,
+  ];
+
+  if (!sanitized.usable) {
+    return fallbackResult(false, issues.length ? issues : ["empty model answer"]);
+  }
+
+  /**
+   * Fill a section only when it has NO usable items at all. A `partial` section
+   * already has real data and must keep it; replacing it with estimates would
+   * throw away the live result.
+   */
+  const needsFallback =
+    sanitized.hotels.items.length === 0 ||
+    sanitized.transport.items.length === 0 ||
+    (sanitized.food.items.length === 0 && (sanitized.food.mustTry.length === 0));
+
+  if (needsFallback) {
+    const fallback = buildFallbackEnrichment({
+      request: input,
+      research,
+      foodNames: options.foodNames ?? input.foodNames,
+    });
+    if (sanitized.hotels.items.length === 0 && fallback.hotels.length) {
+      sanitized.hotels = { status: "degraded", items: fallback.hotels, issues: [] };
+    }
+    if (sanitized.transport.items.length === 0 && fallback.transport.length) {
+      sanitized.transport = { status: "degraded", items: fallback.transport, issues: [] };
+    }
+    if (
+      sanitized.food.items.length === 0 &&
+      sanitized.food.mustTry.length === 0 &&
+      fallback.food.length
+    ) {
+      sanitized.food = {
+        status: "degraded",
+        items: fallback.food,
+        mustTry: fallback.mustTry,
+        issues: [],
+      };
+    }
+  }
+
   return {
-    data: result.degraded ? null : result.data,
+    data: sanitized,
     sources: merged.sources,
-    research: { hotels, transport, food, merged },
-    degraded: result.degraded,
+    research,
+    fallback: needsFallback,
+    degraded: false,
+    telemetry: {
+      sections: ["hotels", "transport", "food"],
+      tavilyCalls,
+      geminiCalls: 1,
+      cacheHit: result.fromCache,
+      issues,
+    },
   };
 }
 
@@ -235,6 +374,7 @@ function mergeResearch(groups: ResearchResult[]): ResearchResult {
 }
 
 export { mergeResearch };
+export type { SectionStatus };
 
 export function queriesForHotels(input: EnrichmentRequest): string[] {
   const styles = input.accommodation?.filter((style) => style !== "Any").join(" ") ?? "";

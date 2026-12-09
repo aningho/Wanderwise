@@ -257,6 +257,26 @@ export const tripPlanSchema = tripPlanContentSchema.extend({
    * saved places and travel matrix.
    */
   degraded: z.boolean().optional(),
+  /**
+   * The enrichment that was loaded for this trip, saved so reopening it never
+   * costs another request. Loose on purpose: it is a cache of another module's
+   * output, and a schema change there must not invalidate a whole saved trip.
+   * Only stored when at least one section is usable.
+   */
+  enrichment: z
+    .object({
+      hotels: z.array(z.looseObject({})).optional(),
+      transport: z.array(z.looseObject({})).optional(),
+      food: z
+        .object({
+          mustTry: z.array(z.string()),
+          days: z.array(z.looseObject({})),
+        })
+        .optional(),
+      checkedAt: z.string(),
+      fallback: z.boolean().optional(),
+    })
+    .optional(),
 });
 
 export type Money = z.infer<typeof moneySchema>;

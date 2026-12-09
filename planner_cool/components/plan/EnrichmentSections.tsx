@@ -7,6 +7,7 @@ import {
   Bus,
   Check,
   ExternalLink,
+  Info,
   Loader2,
   MapPin,
   Plane,
@@ -22,7 +23,6 @@ import { safeHttpUrl, sourceHost } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
 import type {
-  CombinedEnrichmentResult,
   EnrichmentRequest,
   FoodPlace,
   FoodResult,
@@ -32,22 +32,41 @@ import type {
   TransportOption,
   TransportResult,
 } from "@/lib/schemas/enrichment";
-import { enrichmentRequestFor, runAllEnrichment } from "@/lib/client/enrichment";
+import {
+  enrichmentRequestFor,
+  type CombinedEnrichmentResponse,
+  type SectionStatus,
+} from "@/lib/client/enrichment";
+import { sharedEnrichment } from "@/lib/client/enrichment-shared";
 import { hotelListingUrl } from "@/lib/client/hotel-links";
 import { errorMessage } from "@/lib/utils";
 import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
 import { PlanSection } from "@/components/plan/PlanSection";
 import { Skeleton } from "@/components/wander";
 
+/** What gets stored on the trip once enrichment loads successfully. */
+export type SavedEnrichment = {
+  hotels: unknown[];
+  transport: unknown[];
+  food: { mustTry: string[]; days: unknown[] };
+  checkedAt: string;
+  fallback: boolean;
+};
+
 type EnrichState<T> = {
+  status: SectionStatus | "idle";
   loading: boolean;
   error: string;
   data: T | null;
+  /** True when the section came from the deterministic estimate table. */
+  estimated: boolean;
   retry: () => void;
   /** Load on demand. Nothing is fetched until the traveller asks for it. */
   load: () => void;
   /** True once a load has been started, so the UI can show a prompt instead. */
   started: boolean;
+  /** Disabled briefly after a retry, to stop spam. */
+  canRetry: boolean;
 };
 
 /**
@@ -55,62 +74,171 @@ type EnrichState<T> = {
  *
  * Hotels, transport and food used to fire three Gemini calls as soon as a plan
  * page rendered. They now load only on an explicit action, and all three
- * sections share ONE request: the first section to load fills the others.
+ * sections share ONE request through lib/client/enrichment-shared.ts, which is
+ * also the double-fire guard for strict mode and fast tab switching.
  */
-const combinedRequests = new Map<string, Promise<CombinedEnrichmentResult>>();
-
-function sharedCombined(input: EnrichmentRequest): Promise<CombinedEnrichmentResult> {
-  const key = JSON.stringify(input);
-  const existing = combinedRequests.get(key);
-  if (existing) return existing;
-  const promise = runAllEnrichment(input).finally(() => {
-    // Keep the resolved value for the other sections on this page, but let a
-    // later page visit ask again (the server cache makes that free).
-    setTimeout(() => combinedRequests.delete(key), 15_000);
-  });
-  combinedRequests.set(key, promise);
-  return promise;
-}
-
 function sectionOf<T>(
   kind: "hotels" | "transport" | "food",
-  all: CombinedEnrichmentResult,
+  all: CombinedEnrichmentResponse,
 ): T {
-  if (kind === "hotels") return all.hotels as T;
-  if (kind === "transport") return all.transport as T;
-  return all.food as T;
+  if (kind === "hotels") {
+    return {
+      options: all.hotels.options,
+      sources: all.sources,
+      checkedAt: all.hotels.checkedAt ?? all.checkedAt,
+      note: all.hotels.note,
+    } as T;
+  }
+  if (kind === "transport") {
+    return {
+      options: all.transport.options,
+      sources: all.sources,
+      checkedAt: all.transport.checkedAt ?? all.checkedAt,
+      note: all.transport.note,
+    } as T;
+  }
+  return {
+    mustTry: all.food.mustTry,
+    days: all.food.days,
+    sources: all.sources,
+    checkedAt: all.food.checkedAt ?? all.checkedAt,
+    note: all.food.note,
+  } as T;
 }
 
 function useEnrichment<T>(
   kind: "hotels" | "transport" | "food",
   input: EnrichmentRequest,
+  saved?: {
+    hotels?: unknown[];
+    transport?: unknown[];
+    food?: { mustTry: string[]; days: unknown[] };
+    checkedAt?: string;
+    fallback?: boolean;
+  },
+  onLoaded?: (value: {
+    hotels: unknown[];
+    transport: unknown[];
+    food: { mustTry: string[]; days: unknown[] };
+    checkedAt: string;
+    fallback: boolean;
+  }) => void,
 ): EnrichState<T> {
   const body = JSON.stringify(input);
-  const [state, setState] = useState<{ loading: boolean; error: string; data: T | null }>({
-    loading: false,
-    error: "",
-    data: null,
-  });
-  const [started, setStarted] = useState(false);
+  /**
+   * A saved trip that already carries this section needs no request at all.
+   * This is the "reopen a saved trip costs 0 calls" rule, and it is the initial
+   * state rather than an effect, so there is no extra render.
+   */
+  const savedSection = saved ? sectionFromSaved<T>(kind, saved) : null;
+  const [state, setState] = useState<{
+    status: SectionStatus | "idle";
+    loading: boolean;
+    error: string;
+    data: T | null;
+    estimated: boolean;
+  }>(() =>
+    savedSection
+      ? {
+          status: "ready",
+          loading: false,
+          error: "",
+          data: savedSection,
+          estimated: Boolean(saved?.fallback),
+        }
+      : { status: "idle", loading: false, error: "", data: null, estimated: false },
+  );
+  const [coolingDown, setCoolingDown] = useState(false);
+  const inFlight = useRef(false);
 
-  const start = () => {
-    setStarted(true);
+  const start = (isRetry = false) => {
+    // Never fire twice: a double click, a strict-mode render or a fast tab
+    // switch all reach this guard.
+    if (inFlight.current) return;
+    if (isRetry && coolingDown) return;
+    inFlight.current = true;
     setState((current) => ({ ...current, loading: true, error: "" }));
-    sharedCombined(JSON.parse(body) as EnrichmentRequest)
+
+    sharedEnrichment(JSON.parse(body) as EnrichmentRequest)
       .then((all) => {
-        setState({ loading: false, error: "", data: sectionOf<T>(kind, all) });
+        const section = all[kind];
+        setState({
+          status: section.status,
+          loading: false,
+          error: "",
+          data: sectionOf<T>(kind, all),
+          estimated: Boolean(section.estimated),
+        });
+
+        // Persist once, so this trip never fetches enrichment twice. An empty
+        // answer is not stored.
+        const usable =
+          all.hotels.options.length || all.transport.options.length || all.food.days.length;
+        if (usable && onLoaded) {
+          onLoaded({
+            hotels: all.hotels.options,
+            transport: all.transport.options,
+            food: { mustTry: all.food.mustTry, days: all.food.days },
+            checkedAt: all.checkedAt,
+            fallback: all.fallback,
+          });
+        }
       })
       .catch((error) => {
-        setState({ loading: false, error: errorMessage(error), data: null });
+        setState({
+          status: "failed",
+          loading: false,
+          error: errorMessage(error),
+          data: null,
+          estimated: false,
+        });
+      })
+      .finally(() => {
+        inFlight.current = false;
+        // A retry locks the button for 30 seconds to stop spam.
+        if (isRetry) {
+          setCoolingDown(true);
+          setTimeout(() => setCoolingDown(false), 30_000);
+        }
       });
   };
 
   return {
     ...state,
-    started,
-    load: start,
-    retry: start,
+    started: savedSection !== null || state.status !== "idle" || state.loading,
+    load: () => start(false),
+    retry: () => start(true),
+    canRetry: !coolingDown,
   };
+}
+
+/** Adapt a stored section back to the result shape the cards render. */
+function sectionFromSaved<T>(
+  kind: "hotels" | "transport" | "food",
+  saved: {
+    hotels?: unknown[];
+    transport?: unknown[];
+    food?: { mustTry: string[]; days: unknown[] };
+    checkedAt?: string;
+    fallback?: boolean;
+  },
+): T | null {
+  if (kind === "hotels") {
+    if (!saved.hotels?.length) return null;
+    return { options: saved.hotels, sources: [], checkedAt: saved.checkedAt ?? null, note: null } as T;
+  }
+  if (kind === "transport") {
+    if (!saved.transport?.length) return null;
+    return { options: saved.transport, sources: [], checkedAt: saved.checkedAt ?? null, note: null } as T;
+  }
+  if (!saved.food?.days?.length && !saved.food?.mustTry?.length) return null;
+  return {
+    mustTry: saved.food?.mustTry ?? [],
+    days: saved.food?.days ?? [],
+    sources: [],
+    checkedAt: saved.checkedAt ?? null,
+    note: null,
+  } as T;
 }
 
 function priceText(status: PriceStatus, amount: number | null): string {
@@ -150,10 +278,12 @@ function SectionMessage({
   title,
   text,
   onRetry,
+  canRetry = true,
 }: {
   title: string;
   text: string;
   onRetry: () => void;
+  canRetry?: boolean;
 }) {
   return (
     <div className="rounded-2xl border-2 border-ink bg-paper p-4">
@@ -162,11 +292,26 @@ function SectionMessage({
         {title}
       </p>
       <p className="mt-1 text-[11px] leading-relaxed text-muted">{text}</p>
-      <button type="button" onClick={onRetry} className="btn-secondary mt-3 text-[11px]">
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={!canRetry}
+        className="btn-secondary mt-3 text-[11px] disabled:opacity-50"
+      >
         <RefreshCw className="h-3 w-3" aria-hidden="true" />
-        Retry
+        {canRetry ? "Retry" : "Retry in a moment"}
       </button>
     </div>
+  );
+}
+
+/** Shown when a section came from the deterministic cost table. */
+function EstimateBadge({ what }: { what: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-ink/40 bg-sun px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink">
+      <Info className="h-2.5 w-2.5" aria-hidden="true" />
+      {what} estimates
+    </span>
   );
 }
 
@@ -252,16 +397,24 @@ export function HotelsSection({
   plan,
   request,
   onPlanChange,
+  onEnrichmentLoaded,
 }: {
   plan: TripPlan;
   request: TripRequest;
   onPlanChange: (plan: TripPlan) => void;
+  /** Persist once, so this trip never fetches enrichment twice. */
+  onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started } = useEnrichment<HotelsResult>(
-    "hotels",
-    input,
-  );
+  const { loading, error, data, retry, load, started, estimated, canRetry } =
+    useEnrichment<HotelsResult>(
+      "hotels",
+      input,
+      plan.enrichment,
+      onEnrichmentLoaded
+        ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
+        : undefined,
+    );
   const [tier, setTier] = useState<"Budget" | "Best value" | "Comfort">("Best value");
 
   const options = data?.options ?? [];
@@ -331,6 +484,7 @@ export function HotelsSection({
         ) : null
       }
     >
+      {estimated ? <EstimateBadge what="Stay" /> : null}
       {!started ? (
         <LoadPrompt what="Live hotel options" onLoad={load} />
       ) : loading ? (
@@ -342,7 +496,12 @@ export function HotelsSection({
           <SkeletonCards />
         </div>
       ) : error ? (
-        <SectionMessage title="Live hotel details unavailable" text={error} onRetry={retry} />
+        <SectionMessage
+          title="Live hotel details unavailable"
+          text={error}
+          onRetry={retry}
+          canRetry={canRetry}
+        />
       ) : options.length ? (
         <>
           {data?.note ? <p className="mb-3 text-[10px] text-muted">{data.note}</p> : null}
@@ -519,16 +678,23 @@ export function TransportDetailsSection({
   plan,
   request,
   onPlanChange,
+  onEnrichmentLoaded,
 }: {
   plan: TripPlan;
   request: TripRequest;
   onPlanChange: (plan: TripPlan) => void;
+  onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started } = useEnrichment<TransportResult>(
-    "transport",
-    input,
-  );
+  const { loading, error, data, retry, load, started, estimated, canRetry } =
+    useEnrichment<TransportResult>(
+      "transport",
+      input,
+      plan.enrichment,
+      onEnrichmentLoaded
+        ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
+        : undefined,
+    );
   const [outboundKey, setOutboundKey] = useState<string | null>(null);
   const [returnKey, setReturnKey] = useState<string | null>(null);
 
@@ -598,6 +764,7 @@ export function TransportDetailsSection({
         ) : null
       }
     >
+      {estimated ? <EstimateBadge what="Transport" /> : null}
       {!started ? (
         <LoadPrompt what="Live transport options" onLoad={load} />
       ) : loading ? (
@@ -609,7 +776,12 @@ export function TransportDetailsSection({
           <SkeletonCards count={2} />
         </div>
       ) : error ? (
-        <SectionMessage title="Live transport details unavailable" text={error} onRetry={retry} />
+        <SectionMessage
+          title="Live transport details unavailable"
+          text={error}
+          onRetry={retry}
+          canRetry={canRetry}
+        />
       ) : options.length ? (
         <>
           {data?.note ? <p className="mb-2 text-[10px] text-muted">{data.note}</p> : null}
@@ -852,16 +1024,23 @@ export function FoodDetailsSection({
   plan,
   request,
   onPlanChange,
+  onEnrichmentLoaded,
 }: {
   plan: TripPlan;
   request: TripRequest;
   onPlanChange: (plan: TripPlan) => void;
+  onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started } = useEnrichment<FoodResult>(
-    "food",
-    input,
-  );
+  const { loading, error, data, retry, load, started, estimated, canRetry } =
+    useEnrichment<FoodResult>(
+      "food",
+      input,
+      plan.enrichment,
+      onEnrichmentLoaded
+        ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
+        : undefined,
+    );
   const appliedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -941,6 +1120,7 @@ export function FoodDetailsSection({
         </p>
       ) : null}
 
+      {estimated ? <EstimateBadge what="Food" /> : null}
       {!started ? (
         <LoadPrompt what="Live restaurant suggestions" onLoad={load} />
       ) : loading ? (
@@ -952,7 +1132,12 @@ export function FoodDetailsSection({
           <SkeletonCards count={2} />
         </div>
       ) : error ? (
-        <SectionMessage title="Live food details unavailable" text={error} onRetry={retry} />
+        <SectionMessage
+          title="Live food details unavailable"
+          text={error}
+          onRetry={retry}
+          canRetry={canRetry}
+        />
       ) : data && (data.days.length || mustTry.length) ? (
         <>
           {mustTry.length ? (

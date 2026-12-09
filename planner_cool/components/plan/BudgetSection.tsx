@@ -67,7 +67,9 @@ function DonutChart({ items, total }: { items: ChartItem[]; total: number }) {
       <div className="absolute inset-0 grid place-items-center text-center">
         <div>
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">Group total</p>
-          <p className="mt-0.5 text-lg font-extrabold leading-tight text-ink">{formatINR(total)}</p>
+          <p className="mt-0.5 text-lg font-extrabold leading-tight text-ink">
+            {total > 0 ? formatINR(total) : "—"}
+          </p>
           <p className="text-[10px] text-muted">incl. reserve</p>
         </div>
       </div>
@@ -91,10 +93,21 @@ export function BudgetSection({
   const budget = plan.budget;
   const linesTotalGroup = budget.lines.reduce((sum, line) => sum + line.groupTotal.amount, 0);
   const reserveGroup = Math.max(0, budget.totalGroup.amount - linesTotalGroup);
+
+  /**
+   * A number is only printed when we really have one. ₹0 was being shown for a
+   * category the plan simply had no data for, which reads as "this trip is
+   * free". An unknown amount prints "—" instead.
+   */
+  const known = (amount: number | null | undefined, status?: string): boolean =>
+    status !== "na" && typeof amount === "number" && amount > 0;
+  const amountText = (amount: number | null | undefined, status?: string): string =>
+    known(amount, status) ? formatINR(amount as number) : "—";
+
   const chartItems: ChartItem[] = [
     ...budget.lines.map((line, index) => ({
       label: line.category,
-      value: line.groupTotal.amount,
+      value: known(line.groupTotal.amount, line.priceStatus) ? line.groupTotal.amount : 0,
       color: COLORS[index % (COLORS.length - 1)],
     })),
     { label: "Emergency reserve", value: reserveGroup, color: COLORS[COLORS.length - 1] },
@@ -155,14 +168,20 @@ export function BudgetSection({
           </div>
         </div>
         <div className="text-right text-[11px] text-muted">
-          {budget.target && budget.targetMode ? (
-            <p>
-              Target: <span className="font-semibold text-ink">{formatINR(budget.target)}</span>{" "}
-              {budget.targetMode === "per_person" ? "per person" : "total"}
-            </p>
-          ) : (
-            <p>Add a budget next time for a fit check.</p>
-          )}
+          <p>
+            Your budget:{" "}
+            <span className="font-semibold text-ink">
+              {budget.target !== null && budget.target > 0 ? formatINR(budget.target) : "not set"}
+            </span>{" "}
+            {budget.target !== null && budget.target > 0
+              ? budget.targetMode === "per_person"
+                ? "per person"
+                : "total"
+              : ""}
+          </p>
+          {budget.overBy !== null ? (
+            <p className="mt-0.5 text-warning">Over by {formatINR(budget.overBy.amount)}</p>
+          ) : null}
           <p className="mt-0.5">Style switch recalculates local estimates.</p>
         </div>
       </div>
@@ -178,7 +197,7 @@ export function BudgetSection({
                   <span className="truncate">{item.label}</span>
                 </span>
                 <span className="shrink-0 font-semibold tabular-nums text-ink">
-                  {formatINR(item.value)}
+                  {item.value > 0 ? formatINR(item.value) : "—"}
                 </span>
               </li>
             ))}
@@ -201,12 +220,12 @@ export function BudgetSection({
                     <th scope="row" className="py-2.5 pr-2 font-medium text-ink">{line.category}</th>
                     <td className="py-2.5 text-right tabular-nums text-ink">
                       <span className="inline-flex items-center gap-1">
-                        {formatINR(line.perPerson.amount)}
+                        {amountText(line.perPerson.amount, line.priceStatus)}
                         <CostBadge kind={line.perPerson.kind} status={line.priceStatus} />
                       </span>
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-muted">
-                      {formatINR(line.groupTotal.amount)}
+                      {amountText(line.groupTotal.amount, line.priceStatus)}
                     </td>
                   </tr>
                 ))}
@@ -223,10 +242,10 @@ export function BudgetSection({
                 <tr className="border-t-2 border-accent/30">
                   <th scope="row" className="py-3 pr-2 font-extrabold text-ink">Total</th>
                   <td className="py-3 text-right font-extrabold tabular-nums text-ink">
-                    {formatINR(budget.totalPerPerson.amount)}
+                    {amountText(budget.totalPerPerson.amount)}
                   </td>
                   <td className="py-3 text-right font-extrabold tabular-nums text-ink">
-                    {formatINR(budget.totalGroup.amount)}
+                    {amountText(budget.totalGroup.amount)}
                   </td>
                 </tr>
               </tbody>

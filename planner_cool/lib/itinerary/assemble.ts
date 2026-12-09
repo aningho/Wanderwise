@@ -1,4 +1,5 @@
 import { money } from "@/lib/budget";
+import { computeBudget, computationToBudget } from "@/lib/budget/compute";
 import type { ItineraryText, DayText } from "@/lib/schemas/itinerary-text";
 import type { PlannedDay } from "@/lib/places/types";
 import type { DayPlan, ItineraryItem, TripPlanContent } from "@/lib/schemas/plan";
@@ -270,16 +271,13 @@ export function planShell(input: {
       dietaryNotes: [],
     },
     budget: {
-      style: input.request.budgetStyle ?? "Balanced",
-      currency: "INR",
-      lines: [],
-      totalPerPerson: money(0),
-      totalGroup: money(0),
-      emergencyReserve: money(0),
-      target: input.request.budget ?? null,
-      targetMode: input.request.budgetMode ?? null,
-      status: "none",
-      overBy: null,
+      // Real numbers from the deterministic cost table, never an empty list:
+      // an empty budget is what printed ₹0 while the target stayed visible.
+      ...computationToBudget(
+        computeBudget({ request: input.request, targets: input.targets }),
+        input.request.budgetStyle ?? "Balanced",
+        traveller,
+      ),
       cutCosts: [],
     },
     safety: {

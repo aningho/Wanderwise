@@ -6,6 +6,7 @@ import {
   priceStatusSchema,
   transportOptionSchema,
 } from "@/lib/schemas/enrichment";
+import { sanitizeCombined } from "@/lib/enrichment/sanitize";
 
 const checkedAt = "2026-11-07";
 
@@ -84,15 +85,57 @@ describe("enrichment schemas", () => {
     expect(hotelOptionSchema.safeParse({ ...hotel, stars: "four" }).success).toBe(false);
   });
 
-  it("accepts train and bus options and rejects an unknown mode", () => {
+  it("accepts train and bus options and normalises an unknown mode", () => {
     expect(transportOptionSchema.safeParse(train).success).toBe(true);
     expect(transportOptionSchema.safeParse(bus).success).toBe(true);
-    expect(transportOptionSchema.safeParse({ ...train, mode: "Rocket" }).success).toBe(false);
+    // The wire schema is deliberately lenient (it cannot use transforms); the
+    // sanitizer is what normalises and validates. An unknown mode becomes Train.
+    const sanitized = sanitizeCombined({
+      hotels: { options: [] },
+      transport: { options: [{ ...train, mode: "Rocket" }] },
+      food: { mustTry: [], days: [] },
+    });
+    expect(sanitized.transport.items[0]?.mode).toBe("Train");
   });
 
-  it("accepts a food place and rejects an invalid veg flag", () => {
+  it("accepts a food place and marks an invalid veg flag unknown", () => {
     expect(foodPlaceSchema.safeParse(food).success).toBe(true);
-    expect(foodPlaceSchema.safeParse({ ...food, vegFriendly: "maybe" }).success).toBe(false);
-    expect(foodPlaceSchema.safeParse({ ...food, priceStatus: "guess" }).success).toBe(false);
+    // Strictness moved to the sanitizer for the same reason as above.
+    const sanitized = sanitizeCombined({
+      hotels: { options: [] },
+      transport: { options: [] },
+      food: {
+        mustTry: [],
+        days: [{ day: 1, lunch: { ...food, vegFriendly: "maybe", priceStatus: "guess" } }],
+      },
+    });
+    expect(sanitized.food.items[0]?.lunch?.vegFriendly).toBe("unknown");
+    expect(sanitized.food.items[0]?.lunch?.priceStatus).toBe("na");
+  });
+});
+
+/**
+ * Regression guard for the outage this refactor fixed: zod `.transform()` and
+ * `.preprocess()` cannot be represented in JSON Schema, so a schema that used
+ * them threw before the request was even sent, and every enrichment call failed.
+ */
+describe("wire schemas stay convertible", () => {
+  it("converts every AI-facing schema to JSON Schema", async () => {
+    const { z } = await import("zod");
+    const {
+      combinedEnrichmentSchema,
+      hotelsContentSchema,
+      transportContentSchema,
+      foodContentSchema,
+    } = await import("@/lib/schemas/enrichment");
+
+    for (const schema of [
+      combinedEnrichmentSchema,
+      hotelsContentSchema,
+      transportContentSchema,
+      foodContentSchema,
+    ]) {
+      expect(() => z.toJSONSchema(schema, { io: "output" })).not.toThrow();
+    }
   });
 });
