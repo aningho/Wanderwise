@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import { requireStructured } from "@/lib/ai/gemini";
 import { researchForPlan } from "@/lib/ai/research";
+import type { CallBudget } from "@/lib/llm/budget";
 import type { BuiltPlaceDays } from "@/lib/places/build-plan";
 import type { PlacePoolItem } from "@/lib/places/types";
+import type { ResearchResult } from "@/lib/search/tavily";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
 const fallbackPlacesSchema = z.object({
@@ -54,6 +56,12 @@ export async function fillWithAi(
   built: BuiltPlaceDays,
   request: TripRequest,
   destination: DestinationChoice,
+  options: {
+    /** Research already started by the plan pipeline, so Tavily runs once. */
+    research?: ResearchResult | null;
+    /** The plan's own call budget; this fill must not bypass it. */
+    budget?: CallBudget;
+  } = {},
 ): Promise<FallbackFill> {
   const needed = missingCount(built);
   if (needed <= 0) return { places: [], used: false };
@@ -62,7 +70,10 @@ export async function fillWithAi(
   }
 
   try {
-    const research = await researchForPlan(request, destination);
+    const research =
+      options.research !== undefined
+        ? options.research
+        : await researchForPlan(request, destination);
     const result = await requireStructured({
       schema: fallbackPlacesSchema,
       systemPrompt: FALLBACK_PROMPT,
@@ -76,6 +87,7 @@ export async function fillWithAi(
       research,
       task: "places-fallback",
       maxOutputTokens: 1_024,
+      budget: options.budget,
     });
 
     const existing = new Set(

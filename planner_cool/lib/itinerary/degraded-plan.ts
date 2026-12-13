@@ -1,6 +1,11 @@
 import { money } from "@/lib/budget";
 import { computeBudget, computationToBudget } from "@/lib/budget/compute";
 import { addDays } from "@/lib/dates";
+import {
+  MEAL_COST_RANGE,
+  TRANSPORT_COST_RANGE,
+  tierFor,
+} from "@/lib/enrichment/fallback";
 import type { PlannedDay } from "@/lib/places/types";
 import type {
   DayPlan,
@@ -36,6 +41,17 @@ export function buildDegradedPlan(input: {
 }): TripPlanContent {
   const destination = input.destination;
   const days = input.targets.days;
+  const tier = tierFor(input.request.budgetStyle);
+  const mealRange = MEAL_COST_RANGE[tier];
+  // Three meals a day, per person; the food card is written per person.
+  const mealCost = Math.round(((mealRange.low + mealRange.high) / 2) * 3);
+  const travelMode =
+    input.request.travelModes?.find((mode) => mode !== "No preference") ?? "Train";
+  const transportRange =
+    TRANSPORT_COST_RANGE[tier][
+      travelMode as keyof (typeof TRANSPORT_COST_RANGE)[typeof tier]
+    ] ?? TRANSPORT_COST_RANGE[tier].Train;
+  const transportCost = Math.round((transportRange.low + transportRange.high) / 2);
 
   const dayPlans: DayPlan[] = Array.from({ length: days }, (_, index) => {
     const dayNumber = index + 1;
@@ -49,7 +65,7 @@ export function buildDegradedPlan(input: {
           : "full");
     const theme = dayTheme({ day: dayNumber, availability, destination: destination.name });
     const routed = input.routedDays?.get(dayNumber);
-    const items = routed ?? itemsFromPlannedDay(dayNumber, planned);
+    const items = routed ?? itemsFromPlannedDay(dayNumber, planned, mealCost);
 
     return {
       day: dayNumber,
@@ -86,16 +102,16 @@ export function buildDegradedPlan(input: {
     days: dayPlans,
     transport: {
       toDestination: {
-        mode: input.request.travelModes?.find((mode) => mode !== "No preference") ?? "Train",
+        mode: travelMode,
         duration: "Check times with the operator",
-        cost: money(0),
-        notes: "Book directly with the operator. Prices are not estimated here.",
+        cost: money(transportCost),
+        notes: "A budget-style estimate; confirm the fare with the operator.",
       },
       fromDestination: {
-        mode: input.request.travelModes?.find((mode) => mode !== "No preference") ?? "Train",
+        mode: travelMode,
         duration: "Check times with the operator",
-        cost: money(0),
-        notes: "Book directly with the operator. Prices are not estimated here.",
+        cost: money(transportCost),
+        notes: "A budget-style estimate; confirm the fare with the operator.",
       },
       local: [],
     },
@@ -108,7 +124,7 @@ export function buildDegradedPlan(input: {
         dinner: mealSuggestion({ slot: "dinner", destination: destination.name }),
         snacks: mealSuggestion({ slot: "snacks", destination: destination.name }),
         mustTry: [],
-        mealCost: money(0),
+        mealCost: money(mealCost),
         flags: [
           input.request.foodPreference &&
           input.request.foodPreference !== "No preference"
@@ -150,15 +166,35 @@ export function buildDegradedPlan(input: {
 }
 
 /** Deterministic items when the routing layer was skipped (no coordinates). */
-function itemsFromPlannedDay(day: number, planned: PlannedDay | undefined): ItineraryItem[] {
-  if (!planned) return [];
-
+function itemsFromPlannedDay(
+  day: number,
+  planned: PlannedDay | undefined,
+  mealCost: number,
+): ItineraryItem[] {
   const slots = ["09:30", "11:15", "15:00", "16:30", "18:00"];
   const meals = [
     { start: "08:00", end: "09:00", place: "Breakfast", type: "food" as const },
     { start: "13:00", end: "14:00", place: "Lunch", type: "food" as const },
     { start: "20:00", end: "21:15", place: "Dinner", type: "food" as const },
   ];
+
+  if (!planned) {
+    return meals.map((meal) => ({
+      id: `template-meal-d${day}-${meal.place.toLowerCase()}`,
+      startTime: meal.start,
+      endTime: meal.end,
+      place: meal.place,
+      type: meal.type,
+      lat: null,
+      lng: null,
+      travelTimeToNext: null,
+      transportMode: "Walking",
+      cost: money(Math.round(mealCost / 3)),
+      tip: "A flexible meal slot, not a confirmed restaurant. Ask your stay for a nearby favourite.",
+      description: "A meal slot kept open because no place data was available.",
+      alternatives: [],
+    }));
+  }
 
   const items: ItineraryItem[] = [];
 
@@ -200,7 +236,7 @@ function itemsFromPlannedDay(day: number, planned: PlannedDay | undefined): Itin
       lng: null,
       travelTimeToNext: null,
       transportMode: "Walking",
-      cost: money(0),
+      cost: money(Math.round(mealCost / 3)),
       tip: "A local dish stop, not a confirmed restaurant. Ask your stay for a favourite place.",
       alternatives: [],
     });

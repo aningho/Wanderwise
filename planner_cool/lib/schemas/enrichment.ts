@@ -189,11 +189,30 @@ export const enrichmentRequestSchema = z
     // Part 4: the planner targets let the food search aim for enough places.
     pace: z.string().optional(),
     interests: z.array(z.string()).optional(),
+    /** Used only for the cache key and hotel search phrasing, never stored. */
+    budgetStyle: z.string().optional(),
+    /** True/false for the age rule without sending the whole health block. */
+    ageRule: z.enum(["kids", "seniors", "adults"]).optional(),
     /**
      * Food names the plan already holds (Places results), so the deterministic
      * fallback can reuse them instead of naming a restaurant itself.
      */
     foodNames: z.array(z.string().trim().max(120)).max(40).optional(),
+    /**
+     * Places food results, used to ground the food section in real places the
+     * plan already chose. Only names/area/type are sent; no Places payload.
+     */
+    foodPlaces: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(120),
+          placeId: z.string().max(200).nullable().optional(),
+          area: z.string().max(200).nullable().optional(),
+          cuisine: z.string().max(80).nullable().optional(),
+        }),
+      )
+      .max(40)
+      .optional(),
     tripTargets: z
       .object({
         foodPerFullDay: z.number().int().min(2).max(6),

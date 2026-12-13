@@ -152,6 +152,8 @@ export const budgetLineSchema = z.object({
   perPerson: moneySchema,
   groupTotal: moneySchema,
   priceStatus: z.enum(["found", "estimate", "na"]).optional(),
+  /** "Calculating…" while a live section is still loading. */
+  note: z.string().optional(),
 });
 
 export const budgetSchema = z.object({
@@ -275,6 +277,23 @@ export const tripPlanSchema = tripPlanContentSchema.extend({
         .optional(),
       checkedAt: z.string(),
       fallback: z.boolean().optional(),
+      /**
+       * The deterministic recommended pick. The budget used the same option, so
+       * the card and the budget line always agree.
+       */
+      selection: z
+        .object({
+          hotelIndex: z.number().int().nullable().optional(),
+          outboundIndex: z.number().int().nullable().optional(),
+          returnIndex: z.number().int().nullable().optional(),
+          budgetAdjusted: z.boolean().optional(),
+          hotelReason: z.string().nullable().optional(),
+          transportReason: z.string().nullable().optional(),
+        })
+        .passthrough()
+        .optional(),
+      /** Per-section status/source as delivered by the stream. */
+      sections: z.record(z.string(), z.looseObject({})).optional(),
     })
     .optional(),
 });

@@ -205,7 +205,9 @@ export function buildFallbackEnrichment(input: {
   /** Real food names already chosen for the plan, e.g. from the Places pool. */
   foodNames?: string[];
 }): FallbackEnrichment {
-  const tier = tierFor(input.request.accommodation?.join(" "));
+  const tier = tierFor(
+    input.request.budgetStyle ?? input.request.accommodation?.join(" "),
+  );
 
   const hotels = buildHotels(input.research.hotels, tier);
   const transport = buildTransport(input.research.transport, tier, input.request);

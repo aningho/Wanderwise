@@ -25,6 +25,8 @@ export type ResearchResult = {
   results: TavilyResult[];
   sources: Source[];
   searchedAt: string;
+  /** True when this answer came from the in-process cache, so it cost no request. */
+  cached?: boolean;
 };
 
 const tavilyResponseSchema = z.object({
@@ -68,6 +70,7 @@ async function searchOne(
   query: string,
   maxResults: number,
   includeDomains?: string[],
+  timeoutMs = 25_000,
 ): Promise<TavilyResult[]> {
   const key = process.env.TAVILY_API_KEY;
   if (!key) {
@@ -94,7 +97,7 @@ async function searchOne(
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new AiError("Could not reach Tavily search. Check your connection.", 502);
@@ -146,6 +149,8 @@ export async function searchTavily(
     maxResults?: number;
     includeDomains?: string[];
     ttlMs?: number;
+    /** Per-request network timeout. The plan preload passes 8s. */
+    timeoutMs?: number;
   } = {},
 ): Promise<ResearchResult> {
   const queries = Array.from(
@@ -174,10 +179,12 @@ export async function searchTavily(
     includeDomains: includeDomains ?? [],
   });
   const cached = getCached<ResearchResult>(key);
-  if (cached) return cached;
+  if (cached) return { ...cached, cached: true };
 
   const settled = await Promise.allSettled(
-    queries.map((query) => searchOne(query, maxResults, includeDomains)),
+    queries.map((query) =>
+      searchOne(query, maxResults, includeDomains, options.timeoutMs ?? 25_000),
+    ),
   );
   const results: TavilyResult[] = [];
   const failures: unknown[] = [];
@@ -214,6 +221,7 @@ export async function searchTavily(
     results: uniqueResults,
     sources,
     searchedAt: new Date().toISOString(),
+    cached: false,
   };
 
   setCached(key, research, options.ttlMs ?? TAVILY_TTL_MS);
@@ -235,7 +243,10 @@ const extractResponseSchema = z.object({
  * Tavily Extract for pages whose search snippets are too short.
  * Only returns content from the URLs Tavily supplied.
  */
-export async function extractTavily(urls: string[]): Promise<TavilyResult[]> {
+export async function extractTavily(
+  urls: string[],
+  timeoutMs = 25_000,
+): Promise<TavilyResult[]> {
   const key = process.env.TAVILY_API_KEY;
   const cleanUrls = Array.from(new Set(urls.map((url) => safeHttpUrl(url)).filter(Boolean))).slice(
     0,
@@ -253,7 +264,7 @@ export async function extractTavily(urls: string[]): Promise<TavilyResult[]> {
         Authorization: `Bearer ${key}`,
       },
       body: JSON.stringify({ urls: cleanUrls }),
-      signal: AbortSignal.timeout(25_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     return [];

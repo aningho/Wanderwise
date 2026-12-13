@@ -22,7 +22,10 @@ import {
   PLANNER_TABS,
   type PlannerTab,
 } from "@/lib/constants";
-import { discoverAndStore, generatePlanAndSave, surpriseFlow } from "@/lib/client/flows";
+import { discoverAndStore, surpriseFlow } from "@/lib/client/flows";
+import { usePlanStream } from "@/lib/client/use-plan-stream";
+import type { PlanStreamBody } from "@/lib/client/plan-stream";
+import { saveTrip } from "@/lib/trips";
 import { passportExpiryWarning } from "@/lib/dates";
 import { hasUserInput } from "@/lib/tripInput";
 import { cn, errorMessage, stripEmpty } from "@/lib/utils";
@@ -30,6 +33,7 @@ import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { usePlannerStore } from "@/store/planner";
 import { Button } from "@/components/wander";
 import { GenerationOverlay } from "@/components/planner/GenerationOverlay";
+import { LivePlan } from "@/components/plan/LivePlan";
 import { TripBasicsCard } from "@/components/planner/TripBasicsCard";
 import { PeopleBudgetCard } from "@/components/planner/PeopleBudgetCard";
 import { InterestsCard } from "@/components/planner/InterestsCard";
@@ -66,13 +70,34 @@ export function PlannerForm() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [liveRequest, setLiveRequest] = useState<TripRequest | null>(null);
   const reduced = useReducedMotion();
   const controllerRef = useRef<AbortController | null>(null);
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const liveBodyRef = useRef<PlanStreamBody | null>(null);
+
+  const planStream = usePlanStream({
+    onDone: async (plan) => {
+      const body = liveBodyRef.current;
+      if (!body) return;
+      await saveTrip({ plan, request: body.request, mock: false });
+      router.replace(`/plan/${plan.id}`);
+    },
+  });
 
   useEffect(() => {
     hydrateAdvanced();
   }, [hydrateAdvanced]);
+
+  useEffect(() => {
+    if (planStream.state.status !== "streaming") return;
+    // The form is long; bring the live plan shell into view as soon as it
+    // appears so the first skeleton is visible without a manual scroll.
+    document.getElementById("live-plan")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  }, [planStream.state.status]);
 
   const inputPresent = hasUserInput(request);
   const warnings: string[] = [];
@@ -140,12 +165,14 @@ export function PlannerForm() {
       }
 
       if (clean.to) {
-        const result = await generatePlanAndSave(
-          clean,
-          { name: clean.to },
-          controller.signal,
-        );
-        router.push(`/plan/${result.id}`);
+        const body: PlanStreamBody = {
+          request: clean,
+          destination: { name: clean.to },
+          budgetStyle: clean.budgetStyle,
+        };
+        liveBodyRef.current = body;
+        setLiveRequest(clean);
+        await planStream.start(body);
         return;
       }
 
@@ -165,6 +192,7 @@ export function PlannerForm() {
 
   function cancelGeneration() {
     controllerRef.current?.abort();
+    planStream.cancel();
     setLoading(false);
   }
 
@@ -447,6 +475,20 @@ export function PlannerForm() {
         </form>
       </div>
 
+      {activeTab === "plan" && liveRequest && planStream.state.status !== "idle" ? (
+        <LivePlan
+          request={liveRequest}
+          state={planStream.state}
+          onCancel={() => {
+            planStream.cancel();
+            setLoading(false);
+          }}
+          onRetry={() => {
+            if (liveBodyRef.current) void planStream.start(liveBodyRef.current);
+          }}
+        />
+      ) : null}
+
       {/* Mobile-only sticky action. It submits the same form and mirrors the
           same disabled state; focusing any field slides it out of the way. */}
       <div className="planner-sticky fixed inset-x-3 bottom-3 z-40 lg:hidden" data-lenis-prevent>
@@ -461,7 +503,11 @@ export function PlannerForm() {
         </button>
       </div>
 
-      <GenerationOverlay open={loading} onCancel={cancelGeneration} steps={overlaySteps} />
+      <GenerationOverlay
+        open={loading && activeTab !== "plan"}
+        onCancel={cancelGeneration}
+        steps={overlaySteps}
+      />
     </>
   );
 }

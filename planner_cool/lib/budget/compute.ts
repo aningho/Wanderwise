@@ -7,11 +7,16 @@ import {
   HOTEL_NIGHT_RANGE,
   LOCAL_TRANSPORT_RANGE,
   MEAL_COST_RANGE,
-  MISC_RANGE,
   TRANSPORT_COST_RANGE,
   tierFor,
   type Tier,
 } from "@/lib/enrichment/fallback";
+
+/**
+ * The "shopping and other" buffer is a percentage of the known subtotal, not a
+ * guessed daily figure. 9% is the middle of the 8–10% planning range.
+ */
+export const MISC_BUFFER_RATE = 0.09;
 
 /**
  * The budget is arithmetic, not a model answer.
@@ -59,6 +64,7 @@ export type CategoryAmount = {
 export type BudgetComputation = {
   /** What the traveller typed in. Always shown, even with no enrichment. */
   totalBudget: number | null;
+  targetMode?: "per_person" | "total" | null;
   breakdown: CategoryAmount[];
   estimatedTotal: number;
   /** Positive means the estimate is over the traveller's budget. */
@@ -66,6 +72,8 @@ export type BudgetComputation = {
   remaining: number | null;
   perPersonPerDay: number | null;
   notes: string[];
+  /** True while any category is still being calculated by a later stage. */
+  calculating: boolean;
 };
 
 /** Anything the enrichment sections can contribute. Kept intentionally loose. */
@@ -111,9 +119,16 @@ export function computeBudget(input: {
   request: TripRequest;
   targets: TripTargets;
   enrichment?: BudgetInputs;
+  /**
+   * Categories whose data has not arrived yet. They are reported as `na` with
+   * a "Calculating…" note instead of a made-up number, and the UI prints "—"
+   * (never ₹0). The default is empty, so a complete budget is unchanged.
+   */
+  pending?: BudgetCategory[];
 }): BudgetComputation {
   const { request, targets } = input;
   const enrichment = input.enrichment ?? {};
+  const pending = new Set(input.pending ?? []);
   const days = Math.max(1, targets.days);
   const people = Math.max(1, request.people ?? 1);
   const nights = nightsFor(days);
@@ -135,11 +150,13 @@ export function computeBudget(input: {
     (perNight.low + perNight.high) / 2,
   );
   const stayGroup = stayPerNight.amount * nights * rooms;
-  notes.push(
-    stayPerNight.type === "found"
-      ? "Accommodation uses a price found in the live search."
-      : "Accommodation is an estimate for this trip's budget style; no live rate was available.",
-  );
+  if (!pending.has("stay")) {
+    notes.push(
+      stayPerNight.type === "found"
+        ? "Accommodation uses a price found in the live search."
+        : "Accommodation is an estimate for this trip's budget style; no live rate was available.",
+    );
+  }
 
   // ---- Transport ---------------------------------------------------------
   const legs = roundTrip ? 2 : 1;
@@ -153,11 +170,13 @@ export function computeBudget(input: {
   ).amount;
   const transportPerPerson = transportPerPersonGh + localPerDay * days;
   const transportGroup = transportPerPerson * people;
-  notes.push(
-    enrichment.transportFound
-      ? "Transport uses a fare found in the live search, plus a local-transport estimate."
-      : "Transport is an estimate for this trip's budget style.",
-  );
+  if (!pending.has("transport")) {
+    notes.push(
+      enrichment.transportFound
+        ? "Transport uses a fare found in the live search, plus a local-transport estimate."
+        : "Transport is an estimate for this trip's budget style.",
+    );
+  }
 
   // ---- Food --------------------------------------------------------------
   const mealPerPerson =
@@ -167,18 +186,23 @@ export function computeBudget(input: {
   const mealsPerDay = 3;
   const foodPerPerson = mealPerPerson * mealsPerDay * days;
   const foodGroup = foodPerPerson * people;
-  notes.push(
-    typeof enrichment.mealFound === "number" && enrichment.mealFound > 0
-      ? "Meals use an average price found in the live search."
-      : "Meals are an estimate from the trip's budget style.",
-  );
+  if (!pending.has("food")) {
+    notes.push(
+      typeof enrichment.mealFound === "number" && enrichment.mealFound > 0
+        ? "Meals use an average price found in the live search."
+        : "Meals are an estimate from the trip's budget style.",
+    );
+  }
 
   // ---- Activities and misc ----------------------------------------------
   const activityPerPerson =
     ((ACTIVITY_RANGE[tier].low + ACTIVITY_RANGE[tier].high) / 2) * days;
-  const miscPerPerson = ((MISC_RANGE[tier].low + MISC_RANGE[tier].high) / 2) * days;
+  const activityGroup = roundMoney(activityPerPerson * people);
+  const miscGroup = roundMoney(
+    (stayGroup + transportGroup + foodGroup + activityGroup) * MISC_BUFFER_RATE,
+  );
 
-  const breakdown: CategoryAmount[] = [
+  const complete: CategoryAmount[] = [
     {
       category: "stay",
       amount: stayGroup,
@@ -203,11 +227,23 @@ export function computeBudget(input: {
           : undefined,
       note: `${mealsPerDay} meals a day`,
     },
-    { category: "activities", amount: roundMoney(activityPerPerson * people), type: "estimate" },
-    { category: "misc", amount: roundMoney(miscPerPerson * people), type: "estimate" },
+    { category: "activities", amount: activityGroup, type: "estimate" },
+    { category: "misc", amount: miscGroup, type: "estimate" },
   ];
 
+  const breakdown: CategoryAmount[] = complete.map((line) =>
+    pending.has(line.category)
+      ? {
+          category: line.category,
+          amount: 0,
+          type: "na" as const,
+          note: "Calculating…",
+        }
+      : line,
+  );
+
   const estimatedTotal = breakdown.reduce((sum, line) => sum + line.amount, 0);
+  const calculating = pending.size > 0;
 
   const target = typeof request.budget === "number" && request.budget > 0 ? request.budget : null;
   const targetIsPerPerson = request.budgetMode === "per_person";
@@ -225,12 +261,14 @@ export function computeBudget(input: {
 
   return {
     totalBudget: target,
+    targetMode: target === null ? null : targetIsPerPerson ? "per_person" : "total",
     breakdown,
     estimatedTotal,
     overBy,
     remaining,
     perPersonPerDay: days > 0 ? roundMoney(estimatedTotal / people / days) : null,
     notes,
+    calculating,
   };
 }
 
@@ -250,6 +288,7 @@ export function computationToBudget(
     perPerson: money(entry.amount / travellers),
     groupTotal: money(entry.amount),
     priceStatus: entry.type,
+    ...(entry.note ? { note: entry.note } : {}),
   }));
 
   const perPersonSubtotal = lines.reduce((sum, line) => sum + line.perPerson.amount, 0);
@@ -264,7 +303,7 @@ export function computationToBudget(
     totalGroup: money(groupSubtotal * 1.1),
     emergencyReserve: money(perPersonSubtotal * 0.1),
     target,
-    targetMode: target === null ? null : "total",
+    targetMode: computation.targetMode ?? (target === null ? null : "total"),
     status: computation.overBy !== null ? "over" : target === null ? "none" : "within",
     overBy: computation.overBy === null ? null : money(computation.overBy),
     cutCosts: [],

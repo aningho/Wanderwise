@@ -101,8 +101,12 @@ export function BudgetSection({
    */
   const known = (amount: number | null | undefined, status?: string): boolean =>
     status !== "na" && typeof amount === "number" && amount > 0;
-  const amountText = (amount: number | null | undefined, status?: string): string =>
-    known(amount, status) ? formatINR(amount as number) : "—";
+  const amountText = (amount: number | null | undefined, status?: string, note?: string): string =>
+    known(amount, status)
+      ? formatINR(amount as number)
+      : note === "Calculating…"
+        ? "Calculating…"
+        : "—";
 
   const chartItems: ChartItem[] = [
     ...budget.lines.map((line, index) => ({
@@ -219,13 +223,22 @@ export function BudgetSection({
                   <tr key={line.category} className="border-b border-border last:border-0 ">
                     <th scope="row" className="py-2.5 pr-2 font-medium text-ink">{line.category}</th>
                     <td className="py-2.5 text-right tabular-nums text-ink">
-                      <span className="inline-flex items-center gap-1">
-                        {amountText(line.perPerson.amount, line.priceStatus)}
+                      <span
+                        key={`${line.category}-${line.perPerson.amount}-${line.priceStatus ?? ""}`}
+                        className="inline-flex items-center gap-1 motion-safe:animate-rise"
+                      >
+                        {amountText(line.perPerson.amount, line.priceStatus, line.note)}
                         <CostBadge kind={line.perPerson.kind} status={line.priceStatus} />
                       </span>
                     </td>
                     <td className="py-2.5 text-right tabular-nums text-muted">
-                      {amountText(line.groupTotal.amount, line.priceStatus)}
+                      <span
+                        key={`${line.category}-${line.groupTotal.amount}-${line.priceStatus ?? ""}`}
+                        className="inline-flex items-center gap-1 motion-safe:animate-rise"
+                      >
+                        {amountText(line.groupTotal.amount, line.priceStatus, line.note)}
+                        <CostBadge kind={line.groupTotal.kind} status={line.priceStatus} />
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -279,6 +292,11 @@ export function BudgetSection({
               </button>
             ))}
           </div>
+          <p className="mt-2 text-[10px] leading-relaxed text-ink/80">
+            You can also pick a cheaper stay tier, fewer paid attractions, or a different
+            transport mode. The plan already uses the cheapest listed option that fits its share
+            of your budget.
+          </p>
           {whatIfError ? (
             <p role="alert" className="mt-2 flex items-start gap-1.5 text-[10px] text-ink ">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />

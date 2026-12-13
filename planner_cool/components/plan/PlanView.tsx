@@ -32,10 +32,19 @@ import {
 import { runDiscover, runEnhance, runPlan, runWhatIf, surpriseRequest } from "@/lib/client/api";
 import { getTripTargets } from "@/lib/ai/trip-targets";
 import { computeBudget, computationToBudget } from "@/lib/budget/compute";
+import {
+  averageMealPrice,
+  selectBudgetOptions,
+  selectedHotelPrice,
+  selectedTransportFare,
+  type OptionSelection,
+} from "@/lib/budget/select";
+import type { CleanFoodDay, CleanHotel, CleanTransport } from "@/lib/enrichment/sanitize";
 import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
+import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { readSurpriseExcludes, writeSurpriseExcludes } from "@/lib/storage";
 import { saveTrip, type SavedTrip } from "@/lib/trips";
 import { cn, errorMessage } from "@/lib/utils";
@@ -121,9 +130,75 @@ export function PlanView({
   const navItems = NAV_ITEMS.filter((item) => item.id !== "map" || mapPins);
 
   function handleWhatIf(updatedPlan: TripPlan, updatedChanged: string[], notes: string) {
-    onPlanChange(updatedPlan);
+    // A what-if rewrites the itinerary, not the saved live data. Keep the
+    // enrichment and recompute the budget from it without a model call.
+    onPlanChange(
+      withSavedEnrichmentBudget(
+        { ...updatedPlan, enrichment: updatedPlan.enrichment ?? plan.enrichment },
+        trip.request,
+      ),
+    );
     setChanged(updatedChanged);
     setWhatIfNotes(notes);
+  }
+
+  /** Recompute the deterministic budget from whichever enrichment the plan has. */
+  function withSavedEnrichmentBudget(next: TripPlan, request: TripRequest): TripPlan {
+    const enrichment = next.enrichment;
+    if (!enrichment) return next;
+
+    const hotels = (enrichment.hotels ?? []) as CleanHotel[];
+    const transport = (enrichment.transport ?? []) as CleanTransport[];
+    const foodDays = (enrichment.food?.days ?? []) as CleanFoodDay[];
+    const requestForBudget = {
+      ...request,
+      budgetStyle: next.budget.style as TripRequest["budgetStyle"],
+    };
+    const targets = getTripTargets({ ...requestForBudget, days: next.facts.days });
+    // Keep a choice the traveller made on the card; only compute one when the
+    // plan has no saved recommendation yet.
+    const saved = (enrichment.selection ?? null) as OptionSelection | null;
+    const selection =
+      saved && (saved.hotelIndex !== undefined || saved.outboundIndex !== undefined)
+        ? saved
+        : selectBudgetOptions({
+            hotels,
+            transport,
+            request: requestForBudget,
+            targets,
+          });
+    const hotel = selectedHotelPrice(hotels, selection);
+    const fare = selectedTransportFare(transport, selection);
+    const computation = computeBudget({
+      request: requestForBudget,
+      targets,
+      enrichment: {
+        hotelNightFound: hotel.price,
+        hotelNightSource: hotel.source,
+        transportFound: fare.fare,
+        transportSource: fare.source,
+        mealFound: averageMealPrice(foodDays),
+        hotelsMissing: !hotels.length,
+        transportMissing: !transport.length,
+        foodMissing: !foodDays.length,
+      },
+    });
+
+    return {
+      ...next,
+      enrichment: {
+        ...enrichment,
+        selection,
+      },
+      budget: {
+        ...computationToBudget(
+          computation,
+          next.budget.style,
+          Math.max(1, next.facts.travellers),
+        ),
+        cutCosts: next.budget.cutCosts,
+      },
+    };
   }
 
   async function quickWhatIf(change: string) {
@@ -169,7 +244,18 @@ export function PlanView({
         controller.signal,
         { placePool: plan.placePool ?? [] },
       );
-      onPlanChange({ ...response.plan, id: plan.id });
+      onPlanChange(
+        withSavedEnrichmentBudget(
+          {
+            ...response.plan,
+            id: plan.id,
+            // Regenerating the text must not throw away the live data we paid
+            // for. Keep it and recompute only the arithmetic.
+            enrichment: plan.enrichment ?? response.plan.enrichment,
+          },
+          trip.request,
+        ),
+      );
       setChanged([]);
       setWhatIfNotes("Plan regenerated with a fresh set of estimates. Previous edits were replaced.");
     } catch (caught) {
@@ -186,51 +272,14 @@ export function PlanView({
    * budget is also recomputed from the found values, with no model call.
    */
   function handleEnrichmentLoaded(value: SavedEnrichment) {
-    const hotelPrices = (value.hotels as { pricePerNight?: number | null; priceStatus?: string; sourceUrl?: string | null }[])
-      .filter((option) => typeof option.pricePerNight === "number" && option.pricePerNight > 0)
-      .map((option) => option.pricePerNight as number);
-    const fares = (value.transport as { fare?: number | null }[])
-      .map((option) => option.fare)
-      .filter((fare): fare is number => typeof fare === "number" && fare > 0);
-    const mealPrices = (value.food.days as {
-      breakfast?: { typicalPrice?: number | null };
-      lunch?: { typicalPrice?: number | null };
-      dinner?: { typicalPrice?: number | null };
-      snacks?: { typicalPrice?: number | null };
-    }[])
-      .flatMap((day) => [day.breakfast, day.lunch, day.dinner, day.snacks])
-      .map((place) => place?.typicalPrice)
-      .filter((price): price is number => typeof price === "number" && price > 0);
-
-    const computation = computeBudget({
-      request: trip.request,
-      targets: getTripTargets({ ...trip.request, days: plan.facts.days }),
-      enrichment: {
-        hotelNightFound: hotelPrices.length ? Math.min(...hotelPrices) : null,
-        hotelNightSource:
-          (value.hotels as { sourceUrl?: string | null; pricePerNight?: number | null }[]).find(
-            (option) => option.pricePerNight === Math.min(...hotelPrices),
-          )?.sourceUrl ?? null,
-        transportFound: fares.length ? Math.min(...fares) : null,
-        mealFound: mealPrices.length
-          ? Math.round(mealPrices.reduce((sum, price) => sum + price, 0) / mealPrices.length)
-          : null,
-      },
-    });
-
-    const next: TripPlan = {
-      ...plan,
-      enrichment: value as TripPlan["enrichment"],
-      budget: {
-        ...computationToBudget(
-          computation,
-          plan.budget.style,
-          Math.max(1, plan.facts.travellers),
-        ),
-        cutCosts: plan.budget.cutCosts,
-      },
-    };
-    onPlanChange(next);
+    // A manually loaded section is saved with the plan. The budget is recomputed
+    // from the same recommended options the plan uses, with no model call.
+    onPlanChange(
+      withSavedEnrichmentBudget(
+        { ...plan, enrichment: value as TripPlan["enrichment"] },
+        trip.request,
+      ),
+    );
   }
 
   async function enhanceDescriptions() {

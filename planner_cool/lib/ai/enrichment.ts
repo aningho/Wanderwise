@@ -21,9 +21,28 @@ import {
   type SanitizedEnrichment,
   type SectionStatus,
 } from "@/lib/enrichment/sanitize";
-import { buildFallbackEnrichment } from "@/lib/enrichment/fallback";
+import { buildFallbackEnrichment, tierFor } from "@/lib/enrichment/fallback";
 
 const ENRICHMENT_TTL_MS = 30 * 60_000;
+
+/** Research grouped by section, plus the number of real Tavily requests it cost. */
+export type EnrichmentResearch = {
+  hotels: ResearchResult | null;
+  transport: ResearchResult | null;
+  food: ResearchResult | null;
+  merged: ResearchResult;
+  tavilyCalls: number;
+};
+
+type TavilyCounter = { calls: number };
+
+/** A Places food result, used to ground the food section without a Places payload. */
+export type FoodPlaceHint = {
+  name: string;
+  placeId?: string | null;
+  area?: string | null;
+  cuisine?: string | null;
+};
 
 /**
  * The engine's answer, always populated.
@@ -52,9 +71,6 @@ export type EnrichmentResult = {
     issues: string[];
   };
 };
-
-/** Tavily search count for the one telemetry line. Reset per request. */
-let tavilyCallsInFlight = 0;
 
 function monthYear(input: EnrichmentRequest): string {
   const parsed = parseDateOnly(input.startDate) ?? parseDateOnly(todayISO());
@@ -102,6 +118,7 @@ async function researchWithFallback(
   primary: string[],
   fallback: string[],
   maxResults = 4,
+  counter?: TavilyCounter,
 ): Promise<ResearchResult> {
   const attempts: string[][] = [];
   if (primary.length) attempts.push(primary);
@@ -109,12 +126,14 @@ async function researchWithFallback(
   attempts.push([]);
 
   for (const domains of attempts) {
-    tavilyCallsInFlight += 1;
     const research = await searchTavily([query], {
       maxResults,
       includeDomains: domains.length ? domains : undefined,
       ttlMs: ENRICHMENT_TTL_MS,
+      // The plan preload must not hold the itinerary for a slow search.
+      timeoutMs: 8_000,
     });
+    if (!research.cached && counter) counter.calls += 1;
     if (research.results.length) {
       // MakeMyTrip and other booking pages often expose very little in a
       // snippet. Extract adds real page text when the snippet is thin.
@@ -122,8 +141,14 @@ async function researchWithFallback(
         (sum, result) => sum + result.content.length,
         0,
       );
-      if (totalContent < 600) {
-        const extracted = await extractTavily(research.results.map((result) => result.url));
+      // A cached search already answered this query. Extracting again would be
+      // a duplicate Tavily request on every repeated plan.
+      if (!research.cached && totalContent < 600) {
+        if (counter) counter.calls += 1;
+        const extracted = await extractTavily(
+          research.results.map((result) => result.url),
+          8_000,
+        );
         if (extracted.length) {
           const existing = new Map(research.results.map((result) => [result.url, result]));
           for (const item of extracted) {
@@ -162,23 +187,35 @@ async function researchWithFallback(
  */
 export async function runCombinedEnrichment(
   input: EnrichmentRequest,
-  options: { budget?: CallBudget; foodNames?: string[] } = {},
+  options: {
+    budget?: CallBudget;
+    foodNames?: string[];
+    /** Places food results the plan already holds, used to ground the food section. */
+    foodPlaces?: FoodPlaceHint[];
+    /** Research already started by the caller, so nothing is searched twice. */
+    research?: EnrichmentResearch;
+  } = {},
 ): Promise<EnrichmentResult> {
   const config = llmConfig();
   const budget = options.budget ?? createBudget("enrichment", config.maxEnrichmentCalls);
-  tavilyCallsInFlight = 0;
 
-  const [hotels, transport, food] = await Promise.all([
-    researchForHotels(input).catch(() => null),
-    researchForTransport(input).catch(() => null),
-    researchForFood(input).catch(() => null),
-  ]);
-  const tavilyCalls = tavilyCallsInFlight;
-
-  const merged = mergeResearch(
-    [hotels, transport, food].filter((group): group is ResearchResult => group !== null),
-  );
+  const prepared = options.research ?? (await prepareEnrichmentResearch(input));
+  const { hotels, transport, food, merged } = prepared;
+  const tavilyCalls = prepared.tavilyCalls;
   const research = { hotels, transport, food, merged };
+  const foodPlaces = options.foodPlaces ?? input.foodPlaces ?? [];
+
+  /** The plan's own food names first, then Places food names, without repeats. */
+  const fallbackFoodNames = Array.from(
+    new Set(
+      [
+        ...(options.foodNames ?? input.foodNames ?? []),
+        ...foodPlaces.map((place) => place.name),
+      ]
+        .map((name) => name.trim())
+        .filter(Boolean),
+    ),
+  );
 
   const fallbackResult = (degraded: boolean, issues: string[]): EnrichmentResult => {
     const fallback = buildFallbackEnrichment({
@@ -186,7 +223,7 @@ export async function runCombinedEnrichment(
       research,
       // The plan's own food names are always available, even when the caller
       // did not pass an explicit list.
-      foodNames: options.foodNames ?? input.foodNames,
+      foodNames: fallbackFoodNames,
     });
     return {
       data: {
@@ -247,7 +284,13 @@ export async function runCombinedEnrichment(
       pace: input.pace ?? null,
       budget: input.budget ?? null,
       budgetMode: input.budgetMode ?? null,
+      budgetStyle: input.budgetStyle ?? null,
       tripTargets: input.tripTargets ?? null,
+      /**
+       * Places food results. The model may pick from these names, so a food
+       * stop is grounded in a real place rather than a search snippet alone.
+       */
+      placesFood: foodPlaces.slice(0, 20),
       /**
        * Research grouped by section instead of one flat pool.
        *
@@ -255,6 +298,31 @@ export async function runCombinedEnrichment(
        * three empty sections: it could not tell hotel pages from train pages.
        */
       research: sectionResearch({ hotels, transport, food }),
+    },
+    /**
+     * The cache key is deliberately model-independent but content-specific:
+     * the same trip planned by a second user reuses this answer for free, while
+     * a different group size, transport mode, food preference, age rule, budget
+     * tier or set of Places food results gets its own entry.
+     */
+    cacheInput: {
+      destination: destination(input).toLowerCase(),
+      startDate: input.startDate ?? null,
+      endDate: input.endDate ?? null,
+      days: input.days,
+      people: input.people ?? 1,
+      travelType: input.travelType ?? null,
+      travelModes: [...(input.travelModes ?? [])].sort(),
+      accommodation: [...(input.accommodation ?? [])].sort(),
+      foodPreference: input.foodPreference ?? null,
+      dietaryRestriction: input.dietaryRestriction ?? null,
+      allergies: input.allergies ?? null,
+      ageRule: input.tripTargets?.ageRule ?? input.ageRule ?? null,
+      budgetTier: tierFor(input.budgetStyle ?? input.accommodation?.join(" ")),
+      foodPlaceIds: foodPlaces
+        .map((place) => place.placeId ?? place.name.trim().toLowerCase())
+        .filter(Boolean)
+        .sort(),
     },
     budget,
     maxOutputTokens: config.enrichment.maxOutputTokens,
@@ -292,7 +360,7 @@ export async function runCombinedEnrichment(
     const fallback = buildFallbackEnrichment({
       request: input,
       research,
-      foodNames: options.foodNames ?? input.foodNames,
+      foodNames: fallbackFoodNames,
     });
     if (sanitized.hotels.items.length === 0 && fallback.hotels.length) {
       sanitized.hotels = { status: "degraded", items: fallback.hotels, issues: [] };
@@ -390,15 +458,18 @@ export function queriesForHotels(input: EnrichmentRequest): string[] {
   ].filter((query) => query.replace(/\s+/g, " ").trim().length > 0);
 }
 
-export async function researchForHotels(input: EnrichmentRequest): Promise<ResearchResult> {
+export async function researchForHotels(
+  input: EnrichmentRequest,
+  counter?: TavilyCounter,
+): Promise<ResearchResult> {
   const [first, second, third] = queriesForHotels(input);
   const groups = await Promise.all([
-    researchWithFallback(first, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback),
+    researchWithFallback(first, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 4, counter),
     second
-      ? researchWithFallback(second, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 4)
+      ? researchWithFallback(second, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 4, counter)
       : Promise.resolve(null),
     third
-      ? researchWithFallback(third, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 3)
+      ? researchWithFallback(third, HOTEL_DOMAINS.primary, HOTEL_DOMAINS.fallback, 3, counter)
       : Promise.resolve(null),
   ]);
   return mergeResearch(groups.filter((group): group is ResearchResult => group !== null));
@@ -441,20 +512,37 @@ export function queriesForTransport(input: EnrichmentRequest): {
   };
 }
 
-export async function researchForTransport(input: EnrichmentRequest): Promise<ResearchResult> {
+export async function researchForTransport(
+  input: EnrichmentRequest,
+  counter?: TavilyCounter,
+): Promise<ResearchResult> {
   const queries = queriesForTransport(input);
   const groups = await Promise.all([
     queries.train.length
-      ? researchWithFallback(queries.train.join(" "), TRAIN_DOMAINS.primary, TRAIN_DOMAINS.fallback)
+      ? researchWithFallback(
+          queries.train.join(" "),
+          TRAIN_DOMAINS.primary,
+          TRAIN_DOMAINS.fallback,
+          4,
+          counter,
+        )
       : Promise.resolve(null),
     queries.bus.length
-      ? researchWithFallback(queries.bus.join(" "), BUS_DOMAINS.primary, BUS_DOMAINS.fallback)
+      ? researchWithFallback(
+          queries.bus.join(" "),
+          BUS_DOMAINS.primary,
+          BUS_DOMAINS.fallback,
+          4,
+          counter,
+        )
       : Promise.resolve(null),
     queries.flight.length
       ? researchWithFallback(
           queries.flight.join(" "),
           FLIGHT_DOMAINS.primary,
           FLIGHT_DOMAINS.fallback,
+          4,
+          counter,
         )
       : Promise.resolve(null),
   ]);
@@ -479,21 +567,56 @@ export function queriesForFood(input: EnrichmentRequest): string[] {
     .filter(Boolean);
 }
 
-export async function researchForFood(input: EnrichmentRequest): Promise<ResearchResult> {
+export async function researchForFood(
+  input: EnrichmentRequest,
+  counter?: TavilyCounter,
+): Promise<ResearchResult> {
   const [restaurants, streetFood, breakfast, dinner] = queriesForFood(input);
   // Ask for more results on longer trips so ~30% extra candidates exist.
   const maxResults = (input.tripTargets?.foodCandidateTarget ?? 0) >= 12 ? 6 : 4;
   const groups = await Promise.all([
-    researchWithFallback(restaurants, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, maxResults),
-    researchWithFallback(streetFood, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, maxResults),
+    researchWithFallback(
+      restaurants,
+      FOOD_DOMAINS.primary,
+      FOOD_DOMAINS.fallback,
+      maxResults,
+      counter,
+    ),
+    researchWithFallback(
+      streetFood,
+      FOOD_DOMAINS.primary,
+      FOOD_DOMAINS.fallback,
+      maxResults,
+      counter,
+    ),
     breakfast
-      ? researchWithFallback(breakfast, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4)
+      ? researchWithFallback(breakfast, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4, counter)
       : Promise.resolve(null),
     dinner
-      ? researchWithFallback(dinner, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4)
+      ? researchWithFallback(dinner, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4, counter)
       : Promise.resolve(null),
   ]);
   return mergeResearch(
     groups.filter((group): group is ResearchResult => group !== null),
   );
+}
+
+/**
+ * Run the three section searches ONCE and hand the result to the combined
+ * enrichment call. The plan pipeline starts this at t0 so the searches overlap
+ * with Places, OSRM and the optimizer; nothing is searched twice.
+ */
+export async function prepareEnrichmentResearch(
+  input: EnrichmentRequest,
+): Promise<EnrichmentResearch> {
+  const counter: TavilyCounter = { calls: 0 };
+  const [hotels, transport, food] = await Promise.all([
+    researchForHotels(input, counter).catch(() => null),
+    researchForTransport(input, counter).catch(() => null),
+    researchForFood(input, counter).catch(() => null),
+  ]);
+  const merged = mergeResearch(
+    [hotels, transport, food].filter((group): group is ResearchResult => group !== null),
+  );
+  return { hotels, transport, food, merged, tavilyCalls: counter.calls };
 }

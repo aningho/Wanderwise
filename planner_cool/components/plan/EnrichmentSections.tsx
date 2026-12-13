@@ -39,6 +39,11 @@ import {
 } from "@/lib/client/enrichment";
 import { sharedEnrichment } from "@/lib/client/enrichment-shared";
 import { hotelListingUrl } from "@/lib/client/hotel-links";
+import {
+  HOTEL_NIGHT_RANGE,
+  TRANSPORT_COST_RANGE,
+  tierFor,
+} from "@/lib/enrichment/fallback";
 import { errorMessage } from "@/lib/utils";
 import { MAKE_MY_TRIP_URLS } from "@/lib/ai/sources";
 import { PlanSection } from "@/components/plan/PlanSection";
@@ -51,10 +56,26 @@ export type SavedEnrichment = {
   food: { mustTry: string[]; days: unknown[] };
   checkedAt: string;
   fallback: boolean;
+  sections?: Record<string, { status: SectionStatus; source: "live" | "cache" | "fallback" }>;
+};
+
+type SavedSelection = {
+  hotelIndex?: number | null;
+  outboundIndex?: number | null;
+  returnIndex?: number | null;
+  budgetAdjusted?: boolean;
+  hotelReason?: string | null;
+  transportReason?: string | null;
+};
+
+type SavedSectionState = {
+  status?: SectionStatus;
+  source?: "live" | "cache" | "fallback";
 };
 
 type EnrichState<T> = {
   status: SectionStatus | "idle";
+  source: "live" | "cache" | "fallback" | null;
   loading: boolean;
   error: string;
   data: T | null;
@@ -68,6 +89,27 @@ type EnrichState<T> = {
   /** Disabled briefly after a retry, to stop spam. */
   canRetry: boolean;
 };
+
+function savedSelection(plan: TripPlan): SavedSelection | null {
+  const selection = plan.enrichment?.selection;
+  return selection ? (selection as SavedSelection) : null;
+}
+
+function savedSectionState(
+  plan: TripPlan,
+  kind: "stay" | "transport" | "food",
+): SavedSectionState | null {
+  const sections = plan.enrichment?.sections as
+    | Record<string, SavedSectionState>
+    | undefined;
+  return sections?.[kind] ?? null;
+}
+
+function sourceLabel(source: "live" | "cache" | "fallback" | null): string {
+  if (source === "cache") return "cached research";
+  if (source === "fallback") return "estimates";
+  return "live data";
+}
 
 /**
  * Client-side sharing of the combined enrichment request.
@@ -122,6 +164,7 @@ function useEnrichment<T>(
     food: { mustTry: string[]; days: unknown[] };
     checkedAt: string;
     fallback: boolean;
+    sections?: Record<string, { status: SectionStatus; source: "live" | "cache" | "fallback" }>;
   }) => void,
 ): EnrichState<T> {
   const body = JSON.stringify(input);
@@ -131,8 +174,14 @@ function useEnrichment<T>(
    * state rather than an effect, so there is no extra render.
    */
   const savedSection = saved ? sectionFromSaved<T>(kind, saved) : null;
+  const savedStatus = saved
+    ? ((saved as { sections?: Record<string, SavedSectionState> }).sections?.[
+        kind === "hotels" ? "stay" : kind
+      ] ?? null)
+    : null;
   const [state, setState] = useState<{
     status: SectionStatus | "idle";
+    source: "live" | "cache" | "fallback" | null;
     loading: boolean;
     error: string;
     data: T | null;
@@ -140,13 +189,35 @@ function useEnrichment<T>(
   }>(() =>
     savedSection
       ? {
-          status: "ready",
+          status: savedStatus?.status ?? "ready",
+          source: savedStatus?.source ?? (saved?.fallback ? "fallback" : "live"),
           loading: false,
           error: "",
           data: savedSection,
-          estimated: Boolean(saved?.fallback),
+          estimated: Boolean(saved?.fallback) || savedStatus?.status === "degraded",
         }
-      : { status: "idle", loading: false, error: "", data: null, estimated: false },
+      : savedStatus?.status
+        ? {
+            // The plan was saved with a failed/degraded section. Show its
+            // explanation and a retry instead of an empty "load" prompt.
+            status: savedStatus.status,
+            source: savedStatus.source ?? "fallback",
+            loading: false,
+            error:
+              savedStatus.status === "failed"
+                ? "No live result was saved for this section. You can retry it without regenerating the plan."
+                : "",
+            data: null,
+            estimated: savedStatus.status === "degraded",
+          }
+        : {
+            status: "idle",
+            source: null,
+            loading: false,
+            error: "",
+            data: null,
+            estimated: false,
+          },
   );
   const [coolingDown, setCoolingDown] = useState(false);
   const inFlight = useRef(false);
@@ -164,6 +235,7 @@ function useEnrichment<T>(
         const section = all[kind];
         setState({
           status: section.status,
+          source: all.telemetry.cacheHit ? "cache" : section.estimated ? "fallback" : "live",
           loading: false,
           error: "",
           data: sectionOf<T>(kind, all),
@@ -175,18 +247,29 @@ function useEnrichment<T>(
         const usable =
           all.hotels.options.length || all.transport.options.length || all.food.days.length;
         if (usable && onLoaded) {
+          const source = (estimated: boolean): "live" | "cache" | "fallback" =>
+            all.telemetry.cacheHit ? "cache" : estimated ? "fallback" : "live";
           onLoaded({
             hotels: all.hotels.options,
             transport: all.transport.options,
             food: { mustTry: all.food.mustTry, days: all.food.days },
             checkedAt: all.checkedAt,
             fallback: all.fallback,
+            sections: {
+              stay: { status: all.hotels.status, source: source(all.hotels.estimated) },
+              transport: {
+                status: all.transport.status,
+                source: source(all.transport.estimated),
+              },
+              food: { status: all.food.status, source: source(all.food.estimated) },
+            },
           });
         }
       })
       .catch((error) => {
         setState({
           status: "failed",
+          source: "fallback",
           loading: false,
           error: errorMessage(error),
           data: null,
@@ -315,9 +398,48 @@ function EstimateBadge({ what }: { what: string }) {
   );
 }
 
+function LiveSourceBadge({
+  source,
+  estimated,
+}: {
+  source: "live" | "cache" | "fallback" | null;
+  estimated: boolean;
+}) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-ink/20 bg-paper px-2 py-0.5 text-[9px] font-semibold text-muted">
+      <Info className="h-2.5 w-2.5" aria-hidden="true" />
+      Based on {estimated ? "estimates" : sourceLabel(source)}
+    </span>
+  );
+}
+
+/** Only failed/degraded/missing sections offer a manual refresh. */
+function RefreshButton({
+  onRetry,
+  canRetry,
+  label = "Refresh live data",
+}: {
+  onRetry: () => void;
+  canRetry: boolean;
+  label?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onRetry}
+      disabled={!canRetry}
+      className="btn-secondary px-2.5 py-1 text-[10px] disabled:opacity-50"
+    >
+      <RefreshCw className="h-3 w-3" aria-hidden="true" />
+      {canRetry ? label : "Retry in a moment"}
+    </button>
+  );
+}
+
 /**
- * The prompt shown before anything is loaded. One tap loads hotels, transport
- * and food together with a single model call.
+ * The prompt shown when a saved trip predates preloaded enrichment. New plans
+ * always carry the sections, so this is only a legacy fallback and never
+ * fires a request by itself.
  */
 function LoadPrompt({
   what,
@@ -329,11 +451,12 @@ function LoadPrompt({
   return (
     <div className="rounded-2xl border-2 border-dashed border-ink/25 bg-paper/60 p-4">
       <p className="text-[11px] leading-relaxed text-muted">
-        {what} are loaded live when you ask, so a saved plan costs no requests.
+        {what} were not saved with this trip. Load them once; the result is saved
+        with the plan so reopening it costs no request.
       </p>
       <button type="button" onClick={onLoad} className="btn-secondary mt-2 text-[11px]">
         <RefreshCw className="h-3 w-3" aria-hidden="true" />
-        Load live details
+        Load and save live details
       </button>
     </div>
   );
@@ -406,7 +529,7 @@ export function HotelsSection({
   onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started, estimated, canRetry } =
+  const { loading, error, data, retry, load, started, estimated, canRetry, status, source } =
     useEnrichment<HotelsResult>(
       "hotels",
       input,
@@ -415,10 +538,24 @@ export function HotelsSection({
         ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
         : undefined,
     );
-  const [tier, setTier] = useState<"Budget" | "Best value" | "Comfort">("Best value");
+  const selection = savedSelection(plan);
+  const sectionState = savedSectionState(plan, "stay");
+  const [tier, setTier] = useState<"Budget" | "Best value" | "Comfort">(() => {
+    const savedHotels = (plan.enrichment?.hotels ?? []) as { tier?: string }[];
+    const savedTier =
+      selection?.hotelIndex !== null && selection?.hotelIndex !== undefined
+        ? savedHotels[selection.hotelIndex]?.tier
+        : null;
+    return savedTier === "Budget" || savedTier === "Comfort" ? savedTier : "Best value";
+  });
 
   const options = data?.options ?? [];
-  const chosen = options.find((option) => option.tier === tier) ?? options[0] ?? null;
+  const recommended =
+    selection?.hotelIndex !== null && selection?.hotelIndex !== undefined
+      ? options[selection.hotelIndex] ?? null
+      : null;
+  const chosen =
+    options.find((option) => option.tier === tier) ?? recommended ?? options[0] ?? null;
 
   function choose(option: HotelOption) {
     setTier(option.tier);
@@ -427,6 +564,9 @@ export function HotelsSection({
     const total =
       option.totalForStay ??
       (option.pricePerNight !== null ? option.pricePerNight * stayNights : null);
+    const tierKey = tierFor(plan.budget.style);
+    const range = HOTEL_NIGHT_RANGE[tierKey];
+    const estimate = Math.round((range.low + range.high) / 2);
 
     let next: TripPlan = {
       ...plan,
@@ -436,10 +576,10 @@ export function HotelsSection({
           area: option.area ?? plan.destination.region,
           style: option.tier,
           pricePerNight: {
-            amount: option.pricePerNight ?? 0,
+            amount: option.pricePerNight ?? estimate,
             currency: "INR",
             kind:
-              option.priceStatus === "found"
+              option.pricePerNight !== null && option.priceStatus === "found"
                 ? ("verified" as const)
                 : ("estimate" as const),
           },
@@ -469,6 +609,19 @@ export function HotelsSection({
       );
     }
 
+    if (next.enrichment) {
+      next = {
+        ...next,
+        enrichment: {
+          ...next.enrichment,
+          selection: {
+            ...(next.enrichment.selection ?? {}),
+            hotelIndex: options.indexOf(option),
+          },
+        },
+      };
+    }
+
     onPlanChange(next);
   }
 
@@ -484,7 +637,18 @@ export function HotelsSection({
         ) : null
       }
     >
-      {estimated ? <EstimateBadge what="Stay" /> : null}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {estimated ? <EstimateBadge what="Stay" /> : null}
+        {started ? <LiveSourceBadge source={source ?? sectionState?.source ?? null} estimated={estimated} /> : null}
+        {selection?.budgetAdjusted && recommended ? (
+          <span className="rounded-full border border-ink/30 bg-sun px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink">
+            Recommended for your budget
+          </span>
+        ) : null}
+        {started && (estimated || status === "degraded" || status === "failed") ? (
+          <RefreshButton onRetry={retry} canRetry={canRetry} />
+        ) : null}
+      </div>
       {!started ? (
         <LoadPrompt what="Live hotel options" onLoad={load} />
       ) : loading ? (
@@ -523,6 +687,11 @@ export function HotelsSection({
                       {statusLabel(option.priceStatus)}
                     </span>
                   </div>
+                  {recommended?.name === option.name ? (
+                    <p className="mt-1.5 rounded-lg bg-success-soft px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-success">
+                      Fits your budget
+                    </p>
+                  ) : null}
                   <h3 className="mt-2 text-sm font-bold leading-snug text-ink">{option.name}</h3>
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-muted">
                     {option.stars ? (
@@ -686,7 +855,7 @@ export function TransportDetailsSection({
   onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started, estimated, canRetry } =
+  const { loading, error, data, retry, load, started, estimated, canRetry, status, source } =
     useEnrichment<TransportResult>(
       "transport",
       input,
@@ -695,16 +864,41 @@ export function TransportDetailsSection({
         ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
         : undefined,
     );
-  const [outboundKey, setOutboundKey] = useState<string | null>(null);
-  const [returnKey, setReturnKey] = useState<string | null>(null);
+  const selection = savedSelection(plan);
+  const sectionState = savedSectionState(plan, "transport");
 
   const options = data?.options ?? [];
   const outbound = options.filter((option) => option.direction === "outbound");
   const returns = options.filter((option) => option.direction === "return");
+
+  const [outboundKey, setOutboundKey] = useState<string | null>(() => {
+    const saved = selection?.outboundIndex;
+    if (saved === null || saved === undefined) return null;
+    const option = options[saved];
+    if (!option) return null;
+    const index = outbound.indexOf(option);
+    return index >= 0 ? `${option.direction}-${index}-${option.name}` : null;
+  });
+  const [returnKey, setReturnKey] = useState<string | null>(() => {
+    const saved = selection?.returnIndex;
+    if (saved === null || saved === undefined) return null;
+    const option = options[saved];
+    if (!option) return null;
+    const index = returns.indexOf(option);
+    return index >= 0 ? `${option.direction}-${index}-${option.name}` : null;
+  });
   const cheapestFare = Math.min(
     ...options.map((option) => option.fare ?? Number.POSITIVE_INFINITY),
   );
   const fastest = Math.min(...outbound.map((option) => durationMinutes(option.duration)));
+  const recommendedOutbound =
+    selection?.outboundIndex !== null && selection?.outboundIndex !== undefined
+      ? options[selection.outboundIndex] ?? null
+      : null;
+  const recommendedReturn =
+    selection?.returnIndex !== null && selection?.returnIndex !== undefined
+      ? options[selection.returnIndex] ?? null
+      : null;
 
   function keyFor(option: TransportOption, index: number): string {
     return `${option.direction}-${index}-${option.name}`;
@@ -715,7 +909,13 @@ export function TransportDetailsSection({
     else setReturnKey(keyFor(option, index));
 
     const people = Math.max(1, plan.facts.travellers);
-    const cost = option.fare ?? 0;
+    const tierKey = tierFor(plan.budget.style);
+    const modeRange =
+      TRANSPORT_COST_RANGE[tierKey][
+        option.mode as keyof (typeof TRANSPORT_COST_RANGE)[typeof tierKey]
+      ] ?? TRANSPORT_COST_RANGE[tierKey].Train;
+    const estimate = Math.round((modeRange.low + modeRange.high) / 2);
+    const cost = option.fare ?? estimate;
     const leg = {
       mode: option.mode,
       duration: option.duration ?? "See provider",
@@ -749,6 +949,20 @@ export function TransportDetailsSection({
       totalFare / people,
       option.fare !== null ? "found" : "estimate",
     );
+    if (next.enrichment) {
+      next = {
+        ...next,
+        enrichment: {
+          ...next.enrichment,
+          selection: {
+            ...(next.enrichment.selection ?? {}),
+            ...(option.direction === "outbound"
+              ? { outboundIndex: options.indexOf(option) }
+              : { returnIndex: options.indexOf(option) }),
+          },
+        },
+      };
+    }
     onPlanChange(next);
   }
 
@@ -764,7 +978,18 @@ export function TransportDetailsSection({
         ) : null
       }
     >
-      {estimated ? <EstimateBadge what="Transport" /> : null}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {estimated ? <EstimateBadge what="Transport" /> : null}
+        {started ? <LiveSourceBadge source={source ?? sectionState?.source ?? null} estimated={estimated} /> : null}
+        {selection?.budgetAdjusted ? (
+          <span className="rounded-full border border-ink/30 bg-sun px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-ink">
+            Cheapest option fits your budget
+          </span>
+        ) : null}
+        {started && (estimated || status === "degraded" || status === "failed") ? (
+          <RefreshButton onRetry={retry} canRetry={canRetry} />
+        ) : null}
+      </div>
       {!started ? (
         <LoadPrompt what="Live transport options" onLoad={load} />
       ) : loading ? (
@@ -821,6 +1046,12 @@ export function TransportDetailsSection({
                       ) {
                         tags.push("Fastest");
                       }
+                      const recommended =
+                        option ===
+                        (group.direction === "outbound"
+                          ? recommendedOutbound
+                          : recommendedReturn);
+                      if (recommended) tags.push("Recommended");
                       return (
                         <tr key={key} className="border-b border-border last:border-0">
                           <td className="py-2 pr-2">
@@ -1032,7 +1263,7 @@ export function FoodDetailsSection({
   onEnrichmentLoaded?: (value: SavedEnrichment) => void;
 }) {
   const input = enrichmentRequestFor(plan, request);
-  const { loading, error, data, retry, load, started, estimated, canRetry } =
+  const { loading, error, data, retry, load, started, estimated, canRetry, status, source } =
     useEnrichment<FoodResult>(
       "food",
       input,
@@ -1041,6 +1272,7 @@ export function FoodDetailsSection({
         ? (value) => onEnrichmentLoaded(value as SavedEnrichment)
         : undefined,
     );
+  const sectionState = savedSectionState(plan, "food");
   const appliedRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -1120,7 +1352,13 @@ export function FoodDetailsSection({
         </p>
       ) : null}
 
-      {estimated ? <EstimateBadge what="Food" /> : null}
+      <div className="mb-2 flex flex-wrap items-center gap-1.5">
+        {estimated ? <EstimateBadge what="Food" /> : null}
+        {started ? <LiveSourceBadge source={source ?? sectionState?.source ?? null} estimated={estimated} /> : null}
+        {started && (estimated || status === "degraded" || status === "failed") ? (
+          <RefreshButton onRetry={retry} canRetry={canRetry} />
+        ) : null}
+      </div>
       {!started ? (
         <LoadPrompt what="Live restaurant suggestions" onLoad={load} />
       ) : loading ? (

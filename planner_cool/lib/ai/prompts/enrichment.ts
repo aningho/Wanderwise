@@ -102,6 +102,8 @@ transport
 food
 - Respect the food preference, dietary restriction and allergies. Never call a place allergy-safe.
 - Use place types restaurant, street food, cafe, dhaba or sweet shop.
+- "placesFood" contains real places the plan already chose from Google Places. Prefer those
+  names over generic search snippets, and never rename a place.
 - Use the research and any Places names already given. Never invent a business name.
 - Fill breakfast, lunch, dinner and snacks for each trip day when the research supports them, and
   prefer a different place per slot. Never repeat a place twice in one day.

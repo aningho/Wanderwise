@@ -126,9 +126,12 @@ export function queriesForWhatIf(plan: TripPlan, change: string): string[] {
   return Array.from(new Set(queries)).slice(0, 2);
 }
 
-async function researchOrNull(queries: string[]): Promise<ResearchResult | null> {
+async function researchOrNull(
+  queries: string[],
+  options: { timeoutMs?: number } = {},
+): Promise<ResearchResult | null> {
   if (!queries.length || !process.env.TAVILY_API_KEY) return null;
-  return searchTavily(queries);
+  return searchTavily(queries, { timeoutMs: options.timeoutMs });
 }
 
 export function researchForDiscover(request: TripRequest): Promise<ResearchResult | null> {
@@ -139,7 +142,8 @@ export function researchForPlan(
   request: TripRequest,
   destination?: DestinationChoice,
 ): Promise<ResearchResult | null> {
-  return researchOrNull(queriesForPlan(request, destination));
+  // The plan preload must not hold the itinerary for a slow search.
+  return researchOrNull(queriesForPlan(request, destination), { timeoutMs: 8_000 });
 }
 
 export function researchForSafety(

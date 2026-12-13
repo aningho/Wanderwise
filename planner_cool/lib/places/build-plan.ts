@@ -39,6 +39,11 @@ export type CollectInput = {
   nightlifeAllowed: boolean;
   ageRule: "kids" | "seniors" | "adults";
   signal?: AbortSignal;
+  /**
+   * True when the client has left. Optional follow-up Places calls are skipped,
+   * but requests already in flight are left to finish and cache.
+   */
+  shouldStop?: () => boolean;
   prefetched?: TouristOutcome;
 };
 
@@ -171,7 +176,12 @@ async function fetchTouristPool(
           minReviews: config.minReviews,
         }).places;
 
-    if (pool.length < want && first.nextPageToken && requestsUsed < plan.maxRequests) {
+    if (
+      pool.length < want &&
+      first.nextPageToken &&
+      requestsUsed < plan.maxRequests &&
+      !input.shouldStop?.()
+    ) {
       const second = await searchText({
         textQuery: query,
         pageToken: first.nextPageToken,
@@ -260,7 +270,8 @@ export async function collectPlaces(input: CollectInput): Promise<BuiltPlaceDays
   if (
     extraRequestWorthIt &&
     config.extraRequests > 0 &&
-    requestsUsed < config.maxRequestsPerPlan
+    requestsUsed < config.maxRequestsPerPlan &&
+    !input.shouldStop?.()
   ) {
     const query = extrasQueryFor(input.destination.name, extrasResolution.missingKinds, input.nightlifeAllowed);
     if (query) {
