@@ -174,15 +174,33 @@ export function selectedTransportFare(
   return { fare: usablePrice(option.fare), source: option.sourceUrl ?? null };
 }
 
-/** Average found meal price across every food slot, for the food budget line. */
-export function averageMealPrice(foodDays: CleanFoodDay[]): number | null {
+export function foodPriceStats(foodDays: CleanFoodDay[]): {
+  count: number;
+  medianInr: number | null;
+  currency: string | null;
+} {
   const prices: number[] = [];
+  let currency: string | null = null;
   for (const day of foodDays) {
     for (const place of [day.breakfast, day.lunch, day.dinner, day.snacks]) {
-      const price = usablePrice(place?.typicalPrice ?? null);
-      if (price !== null) prices.push(price);
+      const legacy =
+        !place?.currency || place.currency === "INR" ? place?.typicalPrice : null;
+      const price = usablePrice(place?.priceInr ?? legacy ?? null);
+      if (price === null) continue;
+      prices.push(price);
+      if (!currency && place?.currency) currency = place.currency;
     }
   }
-  if (!prices.length) return null;
-  return Math.round(prices.reduce((sum, price) => sum + price, 0) / prices.length);
+  if (!prices.length) return { count: 0, medianInr: null, currency };
+  prices.sort((a, b) => a - b);
+  const middle = Math.floor(prices.length / 2);
+  const median =
+    prices.length % 2 === 0
+      ? Math.round((prices[middle - 1] + prices[middle]) / 2)
+      : prices[middle];
+  return { count: prices.length, medianInr: median, currency };
+}
+
+export function averageMealPrice(foodDays: CleanFoodDay[]): number | null {
+  return foodPriceStats(foodDays).medianInr;
 }

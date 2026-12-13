@@ -246,6 +246,7 @@ export const tripPlanContentSchema = z.object({
   placePool: z.array(planPlaceSchema).optional(),
   placeSources: placeSourcesSchema.optional(),
   placesRequestsUsed: z.number().int().optional(),
+  placesFoodRequests: z.number().int().optional(),
   placesFallback: placesFallbackSchema.optional(),
 });
 

@@ -30,6 +30,12 @@ export type TripShape = {
   notes: string;
 };
 
+export type PlacePriceRange = {
+  min?: number;
+  max?: number;
+  currency?: string;
+};
+
 export type PlacePoolItem = PlanPlace & {
   types: string[];
   primaryType: string | null;
@@ -37,6 +43,8 @@ export type PlacePoolItem = PlanPlace & {
   location?: LocationPoint;
   openingHours?: string[];
   kind?: "tourist" | "extra";
+  priceLevel?: string | null;
+  priceRange?: PlacePriceRange | null;
 };
 
 export type PublicPlace = PlanPlace;
@@ -77,7 +85,7 @@ export type PlaceRequestStats = {
   sources: PlaceSourceCounts;
 };
 
-export type PlaceSearchKind = "tourist" | "extras";
+export type PlaceSearchKind = "tourist" | "extras" | "food";
 
 export type PlaceSearchResult = {
   places: PlacePoolItem[];

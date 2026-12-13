@@ -45,6 +45,21 @@ const openingHoursSchema = z
   })
   .passthrough();
 
+const googleMoneySchema = z
+  .object({
+    currencyCode: z.string(),
+    units: z.union([z.string(), z.number()]).optional(),
+    nanos: z.number().optional(),
+  })
+  .passthrough();
+
+const googlePriceRangeSchema = z
+  .object({
+    startPrice: googleMoneySchema.optional(),
+    endPrice: googleMoneySchema.optional(),
+  })
+  .passthrough();
+
 export const googlePlaceSchema = z
   .object({
     id: z.string(),
@@ -59,6 +74,8 @@ export const googlePlaceSchema = z
       .object({ latitude: z.number(), longitude: z.number() })
       .optional(),
     regularOpeningHours: openingHoursSchema.optional(),
+    priceLevel: z.string().optional(),
+    priceRange: googlePriceRangeSchema.optional(),
   })
   .passthrough();
 

@@ -7,7 +7,7 @@ Rules you must follow:
 - NEVER invent a hotel, train, bus, flight, restaurant, rating, review or price.
 - If a detail is not in the research, use null. Do not guess and do not use your own knowledge.
 - priceStatus is "found" only when the research gives a concrete price. Use "estimate" only for a range clearly derived from a found price. Otherwise use "na".
-- Prices are Indian rupees (INR). Do not convert currencies unless the research gives the converted amount.
+- Keep every price in the currency the research states. Never convert currencies; the application converts for the budget.
 - Reviews must be 2 or 3 short paraphrased points. Never copy long review text. Mix pros and cons when the research allows.
 - Keep names exactly as they appear. Keep sourceUrl only when that exact URL appears in the research; otherwise null.
 - Return only the JSON object. No markdown.
@@ -100,14 +100,18 @@ transport
 - Mark direction "outbound" or "return". Include return options only when the research has them.
 
 food
+- Return a "candidates" array. Add one item for each distinct restaurant, stall, cafe or food
+  place that appears in the research fragments. Never output a place that is not in the fragments.
+- sourceIndex is the zero-based index of the research fragment that names the place.
+- name, area and cuisine must be copied from that fragment. Do not rename a place.
+- priceLocal is the amount exactly as written in the fragment. currency is the ISO 4217 code
+  stated or implied by that fragment. priceUnit is "per_person", "per_dish", "for_two" or
+  "unknown". Do not convert currencies and do not guess a price.
+- signatureDishes and dietaryTags are allowed only when the fragment states them.
+- Do not assign places to days, meals or slots. The application does that.
+- Return 3 to 5 well-known local dishes in mustTry. mustTry is the only field allowed to use
+  general knowledge.
 - Respect the food preference, dietary restriction and allergies. Never call a place allergy-safe.
-- Use place types restaurant, street food, cafe, dhaba or sweet shop.
-- "placesFood" contains real places the plan already chose from Google Places. Prefer those
-  names over generic search snippets, and never rename a place.
-- Use the research and any Places names already given. Never invent a business name.
-- Fill breakfast, lunch, dinner and snacks for each trip day when the research supports them, and
-  prefer a different place per slot. Never repeat a place twice in one day.
-- Return 3 to 5 famous local dishes in mustTry. A dish on its own is allowed.
 
 If a section has nothing usable in the research, return an empty array FOR THAT SECTION and still
 return the other two. All three keys are required in every answer: hotels, transport, food.

@@ -33,13 +33,15 @@ import { runDiscover, runEnhance, runPlan, runWhatIf, surpriseRequest } from "@/
 import { getTripTargets } from "@/lib/ai/trip-targets";
 import { computeBudget, computationToBudget } from "@/lib/budget/compute";
 import {
-  averageMealPrice,
+  foodPriceStats,
   selectBudgetOptions,
   selectedHotelPrice,
   selectedTransportFare,
   type OptionSelection,
 } from "@/lib/budget/select";
 import type { CleanFoodDay, CleanHotel, CleanTransport } from "@/lib/enrichment/sanitize";
+import { resolveDestinationCountry } from "@/lib/geo/countries";
+import { mealEstimateInr } from "@/lib/food/cost-index";
 import { GENERATION_STEPS } from "@/lib/constants";
 import { formatDate, formatDateRange, formatDateTime } from "@/lib/dates";
 import { planToText } from "@/lib/format";
@@ -169,6 +171,17 @@ export function PlanView({
           });
     const hotel = selectedHotelPrice(hotels, selection);
     const fare = selectedTransportFare(transport, selection);
+    const stats = foodPriceStats(foodDays);
+    const foundMeal = stats.count >= 3 ? stats.medianInr : null;
+    const country = resolveDestinationCountry({
+      destination: next.destination.name,
+      country: next.destination.country,
+    });
+    const estimate = mealEstimateInr(
+      country.iso2,
+      next.budget.style,
+      next.budget.style === "Budget-friendly",
+    );
     const computation = computeBudget({
       request: requestForBudget,
       targets,
@@ -177,7 +190,10 @@ export function PlanView({
         hotelNightSource: hotel.source,
         transportFound: fare.fare,
         transportSource: fare.source,
-        mealFound: averageMealPrice(foodDays),
+        mealFound: foundMeal,
+        mealSource: foundMeal !== null ? "food price median" : null,
+        mealEstimate: foundMeal === null ? estimate.amount : null,
+        mealEstimateSource: foundMeal === null ? `cost index (${estimate.asOf})` : null,
         hotelsMissing: !hotels.length,
         transportMissing: !transport.length,
         foodMissing: !foodDays.length,

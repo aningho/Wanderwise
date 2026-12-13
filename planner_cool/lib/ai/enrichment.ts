@@ -22,6 +22,16 @@ import {
   type SectionStatus,
 } from "@/lib/enrichment/sanitize";
 import { buildFallbackEnrichment, tierFor } from "@/lib/enrichment/fallback";
+import { foodSourcePlan } from "@/lib/search/food-sources";
+import { homeCurrency } from "@/lib/config/home";
+import type { FoodCandidate, FoodSearchResult } from "@/lib/food/types";
+import { getTripTargets, isArrivalDay, isDepartureDay } from "@/lib/ai/trip-targets";
+import { placesConfig } from "@/lib/places/env";
+import { getRateToInr, type RateInfo } from "@/lib/currency/rates";
+import { BUDGET_SHARE } from "@/lib/budget/select";
+import { allocateFood, type FoodAllocation, type FoodDayShape } from "@/lib/food/allocate";
+import { resolveDestinationCountry } from "@/lib/geo/countries";
+import type { CleanFoodCandidate } from "@/lib/schemas/enrichment";
 
 const ENRICHMENT_TTL_MS = 30 * 60_000;
 
@@ -69,6 +79,9 @@ export type EnrichmentResult = {
     geminiCalls: number;
     cacheHit: boolean;
     issues: string[];
+    placesFoodCalls: number;
+    currencySource: "live" | "static" | null;
+    currencyAsOf: string | null;
   };
 };
 
@@ -104,15 +117,58 @@ function origin(input: EnrichmentRequest): string {
   return input.from?.trim() || "India";
 }
 
-function foodPreference(input: EnrichmentRequest): string {
-  const value = input.foodPreference?.trim();
-  return value && value !== "No preference" ? value.toLowerCase() : "";
+async function extractThinResearch(
+  research: ResearchResult,
+  counter?: TavilyCounter,
+): Promise<ResearchResult> {
+  const totalContent = research.results.reduce(
+    (sum, result) => sum + result.content.length,
+    0,
+  );
+  if (research.cached || totalContent >= 600) return research;
+
+  if (counter) counter.calls += 1;
+  const extracted = await extractTavily(
+    research.results.map((result) => result.url),
+    8_000,
+  );
+  if (!extracted.length) return research;
+
+  const existing = new Map(research.results.map((result) => [result.url, result]));
+  for (const item of extracted) {
+    const current = existing.get(item.url);
+    existing.set(
+      item.url,
+      current
+        ? { ...current, content: `${current.content}\n${item.content}`.slice(0, 3200) }
+        : item,
+    );
+  }
+  const results = Array.from(existing.values());
+  return {
+    ...research,
+    results,
+    sources: results.map((result) => ({ title: result.title, url: result.url })),
+  };
 }
 
-/**
- * Search the priority domains first, then the fallbacks, then general search.
- * Results are merged and cached for 30 minutes by the Tavily client.
- */
+async function researchOne(
+  query: string,
+  domains: string[] | undefined,
+  maxResults: number,
+  counter?: TavilyCounter,
+): Promise<ResearchResult> {
+  const research = await searchTavily([query], {
+    maxResults,
+    includeDomains: domains?.length ? domains : undefined,
+    ttlMs: ENRICHMENT_TTL_MS,
+    timeoutMs: 8_000,
+  });
+  if (!research.cached && counter) counter.calls += 1;
+  if (!research.results.length) return research;
+  return extractThinResearch(research, counter);
+}
+
 async function researchWithFallback(
   query: string,
   primary: string[],
@@ -130,49 +186,87 @@ async function researchWithFallback(
       maxResults,
       includeDomains: domains.length ? domains : undefined,
       ttlMs: ENRICHMENT_TTL_MS,
-      // The plan preload must not hold the itinerary for a slow search.
       timeoutMs: 8_000,
     });
     if (!research.cached && counter) counter.calls += 1;
-    if (research.results.length) {
-      // MakeMyTrip and other booking pages often expose very little in a
-      // snippet. Extract adds real page text when the snippet is thin.
-      const totalContent = research.results.reduce(
-        (sum, result) => sum + result.content.length,
-        0,
-      );
-      // A cached search already answered this query. Extracting again would be
-      // a duplicate Tavily request on every repeated plan.
-      if (!research.cached && totalContent < 600) {
-        if (counter) counter.calls += 1;
-        const extracted = await extractTavily(
-          research.results.map((result) => result.url),
-          8_000,
-        );
-        if (extracted.length) {
-          const existing = new Map(research.results.map((result) => [result.url, result]));
-          for (const item of extracted) {
-            const current = existing.get(item.url);
-            existing.set(
-              item.url,
-              current
-                ? { ...current, content: `${current.content}\n${item.content}`.slice(0, 3200) }
-                : item,
-            );
-          }
-          const results = Array.from(existing.values());
-          return {
-            ...research,
-            results,
-            sources: results.map((result) => ({ title: result.title, url: result.url })),
-          };
-        }
-      }
-      return research;
-    }
+    if (research.results.length) return extractThinResearch(research, counter);
   }
 
   return { queries: [query], results: [], sources: [], searchedAt: new Date().toISOString() };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  if (ms <= 0) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise
+      .then((value) => {
+        clearTimeout(timer);
+        resolve(value);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(null);
+      });
+  });
+}
+
+function foodDayShapes(days: number): FoodDayShape[] {
+  return Array.from({ length: Math.max(1, days) }, (_, index) => {
+    const day = index + 1;
+    return {
+      day,
+      availability: isArrivalDay(day, days)
+        ? "arrival"
+        : isDepartureDay(day, days)
+          ? "departure"
+          : "full",
+    };
+  });
+}
+
+function foodBudgetPerMeal(input: EnrichmentRequest): number | null {
+  if (!input.budget) return null;
+  const people = Math.max(1, input.people ?? 1);
+  const total = input.budgetMode === "per_person" ? input.budget * people : input.budget;
+  return (total * BUDGET_SHARE.food) / people / Math.max(1, input.days) / 3;
+}
+
+function tavilyFoodCandidate(candidate: CleanFoodCandidate): FoodCandidate {
+  const price =
+    candidate.priceLocal !== null && candidate.currency
+      ? { min: candidate.priceLocal, currency: candidate.currency }
+      : null;
+  return {
+    id: `tavily-${candidate.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    name: candidate.name,
+    source: "tavily",
+    area: candidate.area,
+    cuisine: candidate.cuisine,
+    priceLocal: price,
+    priceUnit: candidate.priceUnit,
+    priceStatus: price ? "found" : "na",
+    dietaryTags: candidate.dietaryTags,
+    sourceName: candidate.sourceName,
+    sourceUrl: candidate.sourceUrl,
+    checkedAt: candidate.checkedAt ?? todayISO(),
+    signatureDishes: candidate.signatureDishes,
+  };
+}
+
+function mergeFoodCandidates(
+  google: FoodCandidate[],
+  tavily: FoodCandidate[],
+): FoodCandidate[] {
+  const seen = new Set<string>();
+  const merged: FoodCandidate[] = [];
+  for (const candidate of [...google, ...tavily]) {
+    const key = candidate.placeId ?? candidate.name.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    merged.push(candidate);
+  }
+  return merged;
 }
 
 /**
@@ -192,6 +286,9 @@ export async function runCombinedEnrichment(
     foodNames?: string[];
     /** Places food results the plan already holds, used to ground the food section. */
     foodPlaces?: FoodPlaceHint[];
+    foodCandidates?: FoodCandidate[];
+    foodSearch?: Promise<FoodSearchResult>;
+    foodWaitMs?: number;
     /** Research already started by the caller, so nothing is searched twice. */
     research?: EnrichmentResearch;
   } = {},
@@ -217,14 +314,93 @@ export async function runCombinedEnrichment(
     ),
   );
 
-  const fallbackResult = (degraded: boolean, issues: string[]): EnrichmentResult => {
+  const resolution = resolveDestinationCountry({
+    destination: destination(input),
+    country: input.country ?? null,
+  });
+  const localCurrency = (input.currency ?? resolution.currency ?? homeCurrency()).toUpperCase();
+  const rate: RateInfo | null = await getRateToInr(localCurrency);
+  const foodSearchResult = options.foodSearch
+    ? await withTimeout(options.foodSearch, options.foodWaitMs ?? placesConfig().foodWaitMs)
+    : null;
+  const googleCandidates = foodSearchResult?.candidates ?? options.foodCandidates ?? [];
+  const foodSearchIssues = foodSearchResult?.issue ? [foodSearchResult.issue] : [];
+  const placesFoodCalls = foodSearchResult?.requestsUsed ?? 0;
+  const targets = getTripTargets({
+    days: input.days,
+    people: input.people,
+    pace: input.pace,
+    interests: input.interests,
+    health: {
+      ageGroups: input.peopleWithKids
+        ? ["Under 12"]
+        : input.peopleWithSeniors
+          ? ["60+"]
+          : [],
+    },
+    extras: {
+      withKids: input.peopleWithKids,
+      withSeniors: input.peopleWithSeniors,
+    },
+  });
+  const allocationDays = foodDayShapes(input.days);
+  const budgetPerMealInr = foodBudgetPerMeal(input);
+  const allocate = (
+    tavilyCandidates: CleanFoodCandidate[],
+    mustTry: string[],
+  ): FoodAllocation =>
+    allocateFood({
+      candidates: mergeFoodCandidates(
+        googleCandidates,
+        tavilyCandidates.map(tavilyFoodCandidate),
+      ),
+      mustTry,
+      days: allocationDays,
+      targets,
+      city: destination(input),
+      countryName: input.country ?? resolution.countryName,
+      currency: localCurrency,
+      rate,
+      budgetPerMealInr,
+      foodPreference: input.foodPreference,
+      dietaryRestriction: input.dietaryRestriction,
+      allergies: input.allergies,
+    });
+
+  const fallbackResult = (
+    degraded: boolean,
+    issues: string[],
+    mustTry: string[] = [],
+  ): EnrichmentResult => {
     const fallback = buildFallbackEnrichment({
       request: input,
       research,
-      // The plan's own food names are always available, even when the caller
-      // did not pass an explicit list.
       foodNames: fallbackFoodNames,
     });
+    const allocation =
+      process.env.FOOD_ALLOCATOR === "off" ? null : allocate([], mustTry);
+    const useFallbackNames = fallback.food.length > 0 && googleCandidates.length === 0;
+    const foodItems = useFallbackNames
+      ? fallback.food
+      : allocation?.days.length
+        ? allocation.days
+        : fallback.food;
+    const foodMustTry = useFallbackNames
+      ? fallback.mustTry
+      : allocation && allocation.mustTry.length
+        ? allocation.mustTry
+        : fallback.mustTry;
+    const foodStatus = useFallbackNames
+      ? "degraded"
+      : allocation
+        ? allocation.realCount > 0
+          ? allocation.dishStopCount > 0
+            ? "partial"
+            : "ready"
+          : "degraded"
+        : fallback.food.length
+          ? "degraded"
+          : "failed";
     return {
       data: {
         hotels: {
@@ -238,13 +414,14 @@ export async function runCombinedEnrichment(
           issues,
         },
         food: {
-          status: fallback.food.length ? "degraded" : "failed",
-          items: fallback.food,
+          status: foodStatus,
+          items: foodItems,
           issues,
-          mustTry: fallback.mustTry,
+          mustTry: foodMustTry,
+          candidates: [],
         },
         usable: Boolean(
-          fallback.hotels.length || fallback.transport.length || fallback.food.length,
+          fallback.hotels.length || fallback.transport.length || foodItems.length,
         ),
       },
       sources: merged.sources,
@@ -256,7 +433,10 @@ export async function runCombinedEnrichment(
         tavilyCalls,
         geminiCalls: 0,
         cacheHit: false,
-        issues,
+        issues: [...issues, ...foodSearchIssues],
+        placesFoodCalls,
+        currencySource: rate?.source ?? null,
+        currencyAsOf: rate?.asOf ?? null,
       },
     };
   };
@@ -286,27 +466,15 @@ export async function runCombinedEnrichment(
       budgetMode: input.budgetMode ?? null,
       budgetStyle: input.budgetStyle ?? null,
       tripTargets: input.tripTargets ?? null,
-      /**
-       * Places food results. The model may pick from these names, so a food
-       * stop is grounded in a real place rather than a search snippet alone.
-       */
-      placesFood: foodPlaces.slice(0, 20),
-      /**
-       * Research grouped by section instead of one flat pool.
-       *
-       * A single merged list of 29 unrelated pages made the model answer with
-       * three empty sections: it could not tell hotel pages from train pages.
-       */
+      destinationCountry: input.country ?? null,
+      localCurrency: input.currency ?? null,
+      homeCurrency: homeCurrency(),
       research: sectionResearch({ hotels, transport, food }),
     },
-    /**
-     * The cache key is deliberately model-independent but content-specific:
-     * the same trip planned by a second user reuses this answer for free, while
-     * a different group size, transport mode, food preference, age rule, budget
-     * tier or set of Places food results gets its own entry.
-     */
     cacheInput: {
       destination: destination(input).toLowerCase(),
+      country: input.country ?? null,
+      localCurrency: input.currency ?? null,
       startDate: input.startDate ?? null,
       endDate: input.endDate ?? null,
       days: input.days,
@@ -319,23 +487,18 @@ export async function runCombinedEnrichment(
       allergies: input.allergies ?? null,
       ageRule: input.tripTargets?.ageRule ?? input.ageRule ?? null,
       budgetTier: tierFor(input.budgetStyle ?? input.accommodation?.join(" ")),
-      foodPlaceIds: foodPlaces
-        .map((place) => place.placeId ?? place.name.trim().toLowerCase())
-        .filter(Boolean)
-        .sort(),
     },
     budget,
     maxOutputTokens: config.enrichment.maxOutputTokens,
-    // Never cache an answer that carries no usable section.
-    cacheWhen: (data) => sanitizeCombined(data).usable,
+    cacheWhen: (data) =>
+      sanitizeCombined(data, { foodResearch: food }).usable,
   });
 
   if (result.degraded) {
     return fallbackResult(true, [result.degradedReason ?? "degraded"]);
   }
 
-  // Per-section validation. A bad hotel costs that hotel, never the request.
-  const sanitized = sanitizeCombined(result.data);
+  const sanitized = sanitizeCombined(result.data, { foodResearch: food });
   const issues = [
     ...sanitized.hotels.issues,
     ...sanitized.transport.issues,
@@ -343,7 +506,11 @@ export async function runCombinedEnrichment(
   ];
 
   if (!sanitized.usable) {
-    return fallbackResult(false, issues.length ? issues : ["empty model answer"]);
+    return fallbackResult(
+      false,
+      issues.length ? issues : ["empty model answer"],
+      sanitized.food.mustTry,
+    );
   }
 
   /**
@@ -354,7 +521,9 @@ export async function runCombinedEnrichment(
   const needsFallback =
     sanitized.hotels.items.length === 0 ||
     sanitized.transport.items.length === 0 ||
-    (sanitized.food.items.length === 0 && (sanitized.food.mustTry.length === 0));
+    (sanitized.food.items.length === 0 &&
+      sanitized.food.candidates.length === 0 &&
+      sanitized.food.mustTry.length === 0);
 
   if (needsFallback) {
     const fallback = buildFallbackEnrichment({
@@ -370,6 +539,7 @@ export async function runCombinedEnrichment(
     }
     if (
       sanitized.food.items.length === 0 &&
+      sanitized.food.candidates.length === 0 &&
       sanitized.food.mustTry.length === 0 &&
       fallback.food.length
     ) {
@@ -377,23 +547,46 @@ export async function runCombinedEnrichment(
         status: "degraded",
         items: fallback.food,
         mustTry: fallback.mustTry,
+        candidates: [],
         issues: [],
       };
     }
+  }
+
+  let allocation: FoodAllocation | null = null;
+  const legacyFoodDays =
+    sanitized.food.items.length > 0 && sanitized.food.candidates.length === 0;
+  if (process.env.FOOD_ALLOCATOR !== "off" && !legacyFoodDays) {
+    allocation = allocate(sanitized.food.candidates, sanitized.food.mustTry);
+    sanitized.food = {
+      status:
+        allocation.realCount > 0
+          ? allocation.dishStopCount > 0
+            ? "partial"
+            : "ready"
+          : "degraded",
+      items: allocation.days,
+      mustTry: allocation.mustTry,
+      candidates: sanitized.food.candidates,
+      issues: sanitized.food.issues,
+    };
   }
 
   return {
     data: sanitized,
     sources: merged.sources,
     research,
-    fallback: needsFallback,
+    fallback: needsFallback || Boolean(allocation && allocation.realCount === 0),
     degraded: false,
     telemetry: {
       sections: ["hotels", "transport", "food"],
       tavilyCalls,
       geminiCalls: 1,
       cacheHit: result.fromCache,
-      issues,
+      issues: [...issues, ...foodSearchIssues],
+      placesFoodCalls,
+      currencySource: rate?.source ?? null,
+      currencyAsOf: rate?.asOf ?? null,
     },
   };
 }
@@ -550,55 +743,49 @@ export async function researchForTransport(
 }
 
 export function queriesForFood(input: EnrichmentRequest): string[] {
-  const food = foodPreference(input);
-  const restrictions = [input.dietaryRestriction, input.allergies]
-    .filter(Boolean)
-    .join(" ");
-  const city = destination(input);
-  const wantsMany = (input.tripTargets?.foodCandidateTarget ?? 0) >= 12;
-  return [
-    `best ${food} restaurants ${city} price for two ${restrictions}`.replace(/\s+/g, " ").trim(),
-    `street food ${city} famous dishes price ${monthYear(input)}`,
-    // Longer trips need more candidates, so add the meal-specific searches.
-    wantsMany ? `breakfast cafes sweet shops ${city} local dishes` : "",
-    wantsMany ? `best dinner restaurants ${city} local thali ${restrictions}` : "",
-  ]
-    .map((query) => query.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+  return foodSourcePlan({
+    destination: destination(input),
+    country: input.country ?? null,
+    currency: input.currency ?? null,
+    isForeign: input.isForeign,
+    foodPreference: input.foodPreference,
+    dietaryRestriction: input.dietaryRestriction,
+    allergies: input.allergies,
+    wantsMany: (input.tripTargets?.foodCandidateTarget ?? 0) >= 12,
+    monthYear: monthYear(input),
+  }).queries.map((item) => item.query);
 }
 
 export async function researchForFood(
   input: EnrichmentRequest,
   counter?: TavilyCounter,
 ): Promise<ResearchResult> {
-  const [restaurants, streetFood, breakfast, dinner] = queriesForFood(input);
-  // Ask for more results on longer trips so ~30% extra candidates exist.
+  const plan = foodSourcePlan({
+    destination: destination(input),
+    country: input.country ?? null,
+    currency: input.currency ?? null,
+    isForeign: input.isForeign,
+    foodPreference: input.foodPreference,
+    dietaryRestriction: input.dietaryRestriction,
+    allergies: input.allergies,
+    wantsMany: (input.tripTargets?.foodCandidateTarget ?? 0) >= 12,
+    monthYear: monthYear(input),
+  });
   const maxResults = (input.tripTargets?.foodCandidateTarget ?? 0) >= 12 ? 6 : 4;
-  const groups = await Promise.all([
-    researchWithFallback(
-      restaurants,
-      FOOD_DOMAINS.primary,
-      FOOD_DOMAINS.fallback,
-      maxResults,
-      counter,
+  const groups = await Promise.all(
+    plan.queries.map((item) =>
+      plan.mode === "india"
+        ? researchWithFallback(
+            item.query,
+            FOOD_DOMAINS.primary,
+            FOOD_DOMAINS.fallback,
+            maxResults,
+            counter,
+          )
+        : researchOne(item.query, item.domains, maxResults, counter),
     ),
-    researchWithFallback(
-      streetFood,
-      FOOD_DOMAINS.primary,
-      FOOD_DOMAINS.fallback,
-      maxResults,
-      counter,
-    ),
-    breakfast
-      ? researchWithFallback(breakfast, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4, counter)
-      : Promise.resolve(null),
-    dinner
-      ? researchWithFallback(dinner, FOOD_DOMAINS.primary, FOOD_DOMAINS.fallback, 4, counter)
-      : Promise.resolve(null),
-  ]);
-  return mergeResearch(
-    groups.filter((group): group is ResearchResult => group !== null),
   );
+  return mergeResearch(groups);
 }
 
 /**

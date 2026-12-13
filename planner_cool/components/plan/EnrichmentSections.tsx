@@ -18,6 +18,9 @@ import {
 } from "lucide-react";
 
 import { formatINR, recalculateBudget } from "@/lib/budget";
+import { foodPriceStats } from "@/lib/budget/select";
+import { formatLocalAmount } from "@/lib/currency/rates";
+import { priceLevelChip } from "@/lib/food/categories";
 import { formatDate } from "@/lib/dates";
 import { safeHttpUrl, sourceHost } from "@/lib/format";
 import type { TripPlan } from "@/lib/schemas/plan";
@@ -328,6 +331,57 @@ function priceText(status: PriceStatus, amount: number | null): string {
   if (status === "na" || amount === null) return "NA";
   const value = formatINR(amount);
   return status === "estimate" ? `~ ${value}` : value;
+}
+
+function foodPriceDisplay(place: FoodPlace): {
+  primary: string;
+  secondary: string | null;
+  status: PriceStatus;
+} {
+  const status = place.priceStatus;
+  const localAmount =
+    typeof place.priceLocal === "number" && place.priceLocal > 0 ? place.priceLocal : null;
+  const localMax =
+    typeof place.priceLocalMax === "number" && place.priceLocalMax > 0
+      ? place.priceLocalMax
+      : null;
+  const inrAmount =
+    typeof place.priceInr === "number" && place.priceInr > 0 ? place.priceInr : null;
+  const inrMax =
+    typeof place.priceInrMax === "number" && place.priceInrMax > 0
+      ? place.priceInrMax
+      : null;
+  const legacy =
+    typeof place.typicalPrice === "number" && place.typicalPrice > 0
+      ? place.typicalPrice
+      : null;
+
+  if (status === "na" || (localAmount === null && inrAmount === null && legacy === null)) {
+    return { primary: "NA", secondary: null, status: "na" };
+  }
+
+  const prefix = status === "estimate" ? "~ " : "";
+  if (localAmount !== null && place.currency && place.currency !== "INR") {
+    const local = `${prefix}${formatLocalAmount(localAmount, place.currency)}${
+      localMax !== null && localMax !== localAmount
+        ? `–${formatLocalAmount(localMax, place.currency)}`
+        : ""
+    }`;
+    const inr =
+      inrAmount !== null
+        ? `about ${formatINR(inrAmount)}${
+            inrMax !== null && inrMax !== inrAmount ? `–${formatINR(inrMax)}` : ""
+          }`
+        : null;
+    return { primary: local, secondary: inr ? `(${inr})` : null, status };
+  }
+
+  const amount = inrAmount ?? localAmount ?? legacy;
+  return {
+    primary: amount === null ? "NA" : `${prefix}${formatINR(amount)}`,
+    secondary: null,
+    status,
+  };
 }
 
 function statusChip(status: PriceStatus) {
@@ -1181,6 +1235,15 @@ function PlaceCell({
   }
 
   const maps = place.mapsLink ? safeHttpUrl(place.mapsLink) : null;
+  const price = foodPriceDisplay(place);
+  const level = priceLevelChip(place.priceLevel);
+  const tags = place.tags ?? [];
+  const repeated =
+    /repeat visit/i.test(tags.join(" ")) ||
+    place.famousFor.some((item) => /repeat visit/i.test(item));
+  const dishStop = /local dish stop/i.test(tags.join(" ")) || /local dish stop/i.test(place.famousFor.join(" "));
+  const sourceLabel =
+    place.source === "general" ? "Local dish suggestion" : place.sourceName ?? "NA";
 
   return (
     <div className="rounded-xl bg-white/55 p-2.5">
@@ -1200,12 +1263,12 @@ function PlaceCell({
       </div>
       <p className="mt-0.5 text-[11px] font-semibold leading-snug text-ink">
         {place.name}
-        {place.famousFor.some((item) => /repeat visit/i.test(item)) ? (
+        {repeated ? (
           <span className="ml-1.5 rounded-full border border-ink/20 bg-card px-1.5 py-0.5 text-[9px] font-semibold text-muted">
             Repeat visit
           </span>
         ) : null}
-        {/local dish stop/i.test(place.famousFor.join(" ")) ? (
+        {dishStop ? (
           <span className="ml-1.5 rounded-full border border-ink/20 bg-card px-1.5 py-0.5 text-[9px] font-semibold text-muted">
             Local dish stop
           </span>
@@ -1214,15 +1277,33 @@ function PlaceCell({
       <p className="text-[10px] text-muted">
         {[place.type, place.area, place.cuisine].filter(Boolean).join(" · ")}
       </p>
+      {typeof place.rating === "number" ? (
+        <p className="mt-1">
+          <span className="rounded-full bg-success-soft px-1.5 py-0.5 text-[9px] font-semibold text-success">
+            {place.rating}
+            {typeof place.ratingCount === "number" ? ` · ${place.ratingCount} ratings` : ""}
+          </span>
+        </p>
+      ) : null}
       {place.famousFor.length ? (
-        <p className="mt-0.5 text-[10px] text-muted">Try: {place.famousFor.join(", ")}</p>
+        <p className="mt-0.5 text-[10px] text-muted">
+          Try: {place.famousFor.filter((item) => !/repeat visit/i.test(item)).join(", ")}
+        </p>
       ) : null}
       <p className="mt-1 text-[10px] font-semibold text-ink">
-        {priceText(place.priceStatus, place.typicalPrice)}
-        {place.typicalPrice !== null && place.priceUnit ? ` ${place.priceUnit}` : ""}
-        <span className={`ml-1 rounded-full border px-1 py-0.5 text-[8px] font-semibold ${statusChip(place.priceStatus)}`}>
-          {statusLabel(place.priceStatus)}
+        {price.primary}
+        {price.secondary ? (
+          <span className="ml-1 font-normal text-muted">{price.secondary}</span>
+        ) : null}
+        {place.priceUnit ? ` ${place.priceUnit}` : ""}
+        <span className={`ml-1 rounded-full border px-1 py-0.5 text-[8px] font-semibold ${statusChip(price.status)}`}>
+          {statusLabel(price.status)}
         </span>
+        {level ? (
+          <span className="ml-1 rounded-full border border-ink/20 bg-card px-1 py-0.5 text-[8px] font-semibold text-muted">
+            {level}
+          </span>
+        ) : null}
       </p>
       <div className="mt-1 flex flex-wrap items-center gap-1.5">
         {maps ? (
@@ -1232,7 +1313,7 @@ function PlaceCell({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-[9px] font-semibold text-primary hover:underline"
           >
-            Open in Maps
+            {place.source === "google_places" ? "View on Google Maps" : "Open in Maps"}
             <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
           </a>
         ) : null}
@@ -1247,6 +1328,10 @@ function PlaceCell({
           </a>
         ) : null}
       </div>
+      <p className="mt-1 text-[9px] text-muted">
+        Source · {sourceLabel}
+        {place.checkedAt ? ` · checked ${formatDate(place.checkedAt)}` : ""}
+      </p>
     </div>
   );
 }
@@ -1316,14 +1401,9 @@ export function FoodDetailsSection({
       }),
     };
 
-    const prices = data.days
-      .flatMap((day) => [day.breakfast, day.lunch, day.dinner, day.snacks])
-      .filter((place): place is FoodPlace => Boolean(place && place.typicalPrice !== null))
-      .map((place) => place.typicalPrice as number);
-
-    if (prices.length >= 2) {
-      const average = prices.reduce((sum, price) => sum + price, 0) / prices.length;
-      const perPerson = Math.round(average * 3 * plan.facts.days);
+    const stats = foodPriceStats(data.days);
+    if (stats.count >= 3 && stats.medianInr !== null) {
+      const perPerson = Math.round(stats.medianInr * 3 * plan.facts.days);
       const group = perPerson * Math.max(1, plan.facts.travellers);
       next = setBudgetLine(next, /food|meal/i, group, perPerson, "found");
     }
@@ -1332,6 +1412,17 @@ export function FoodDetailsSection({
   }, [data, plan, onPlanChange]);
 
   const mustTry = data?.mustTry ?? [];
+  const foreignCurrency =
+    data?.days
+      .flatMap((day) => [day.breakfast, day.lunch, day.dinner, day.snacks])
+      .map((place) => place?.currency)
+      .find((currency) => currency && currency !== "INR") ?? null;
+  const hasGoogleFood =
+    data?.days.some((day) =>
+      [day.breakfast, day.lunch, day.dinner, day.snacks].some(
+        (place) => place?.source === "google_places",
+      ),
+    ) ?? false;
 
   return (
     <PlanSection
@@ -1349,6 +1440,11 @@ export function FoodDetailsSection({
         <p className="mb-3 rounded-xl border-2 border-warning/40 bg-warning-soft px-3 py-2 text-[10px] leading-relaxed text-warning">
           Allergy note: please ask the restaurant about cross-contamination. We never claim a place
           is allergy-safe.
+        </p>
+      ) : null}
+      {foreignCurrency ? (
+        <p className="mb-2 text-[10px] leading-relaxed text-muted">
+          Prices are in {foreignCurrency}, converted to rupees for your budget.
         </p>
       ) : null}
 
@@ -1406,8 +1502,15 @@ export function FoodDetailsSection({
           </div>
 
           <p className="mt-3 text-[10px] leading-relaxed text-muted">
-            Prices seen on {formatDate(data.checkedAt)}. Confirm with the restaurant before paying.
+            Prices seen on {data.checkedAt ? formatDate(data.checkedAt) : "recently"}. Confirm with
+            the restaurant before paying.
           </p>
+          {hasGoogleFood ? (
+            <p className="mt-1 text-[10px] leading-relaxed text-muted">
+              Place data from Google Maps. Ratings and review counts are shown as returned by
+              Google Places and can change.
+            </p>
+          ) : null}
         </>
       ) : (
         <div className="rounded-2xl border-2 border-ink bg-paper p-4">

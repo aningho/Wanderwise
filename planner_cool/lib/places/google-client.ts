@@ -1,3 +1,4 @@
+import { isFoodCandidate } from "@/lib/food/categories";
 import { classifyPlace } from "@/lib/places/categories";
 import { placesConfig } from "@/lib/places/env";
 import { googleTextSearchSchema, type GooglePlace } from "@/lib/places/schemas";
@@ -29,6 +30,37 @@ export const PLACES_FIELD_MASK = [
   "nextPageToken",
 ].join(",");
 
+export const FOOD_PLACES_FIELD_MASK = [
+  "places.id",
+  "places.displayName",
+  "places.rating",
+  "places.userRatingCount",
+  "places.formattedAddress",
+  "places.types",
+  "places.primaryType",
+  "places.location",
+  "places.priceLevel",
+  "places.priceRange",
+  "places.businessStatus",
+].join(",");
+
+export const PRICE_FIELD_FIELDS = ["priceLevel", "priceRange"] as const;
+
+export const FOOD_ATMOSPHERE_FIELDS = [
+  "places.servesVegetarianFood",
+  "places.servesBreakfast",
+  "places.servesLunch",
+  "places.servesDinner",
+  "places.delivery",
+  "places.outdoorSeating",
+];
+
+export function foodFieldMask(atmosphere: boolean): string {
+  return atmosphere
+    ? `${FOOD_PLACES_FIELD_MASK},${FOOD_ATMOSPHERE_FIELDS.join(",")}`
+    : FOOD_PLACES_FIELD_MASK;
+}
+
 export const DENIED_FIELD_FIELDS = [
   "reviews",
   "editorialSummary",
@@ -44,8 +76,6 @@ export const DENIED_FIELD_FIELDS = [
   "takeout",
   "dineIn",
   "allowsDogs",
-  "priceLevel",
-  "priceRange",
   "menuForChildren",
   "paymentOptions",
   "parkingOptions",
@@ -64,13 +94,23 @@ export const DENIED_FIELD_FIELDS = [
   "internationalPhoneNumber",
 ] as const;
 
-export function hasDeniedFields(fieldMask: string): string[] {
+export function hasDeniedFields(
+  fieldMask: string,
+  options: { allowPriceFields?: boolean; allowAtmosphere?: boolean } = {},
+): string[] {
   const requested = fieldMask
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean)
     .map((entry) => entry.replace(/^places\./, ""));
-  return DENIED_FIELD_FIELDS.filter((denied) => requested.includes(denied));
+  const priceDenied = options.allowPriceFields
+    ? []
+    : requested.filter((field) =>
+        PRICE_FIELD_FIELDS.includes(field as (typeof PRICE_FIELD_FIELDS)[number]),
+      );
+  if (options.allowAtmosphere) return priceDenied;
+  const denied = DENIED_FIELD_FIELDS.filter((field) => requested.includes(field));
+  return [...denied, ...priceDenied];
 }
 
 export type PlacesErrorReason =
@@ -103,6 +143,9 @@ export type SearchInput = {
   pageToken?: string;
   regionCode?: string;
   kind?: PlaceSearchKind;
+  fieldMask?: string;
+  includedType?: string;
+  strictTypeFiltering?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
 };
@@ -167,6 +210,8 @@ async function requestOnce(input: SearchInput): Promise<RawSearch> {
   };
   if (input.regionCode) body.regionCode = input.regionCode;
   if (input.pageToken) body.pageToken = input.pageToken;
+  if (input.includedType) body.includedType = input.includedType;
+  if (input.strictTypeFiltering) body.strictTypeFiltering = true;
 
   let response: Response;
   try {
@@ -175,7 +220,7 @@ async function requestOnce(input: SearchInput): Promise<RawSearch> {
       headers: {
         "Content-Type": "application/json",
         "X-Goog-Api-Key": config.apiKey,
-        "X-Goog-FieldMask": PLACES_FIELD_MASK,
+        "X-Goog-FieldMask": input.fieldMask ?? PLACES_FIELD_MASK,
       },
       body: JSON.stringify(body),
       signal: withTimeout(input.signal, input.timeoutMs),
@@ -209,6 +254,17 @@ async function requestOnce(input: SearchInput): Promise<RawSearch> {
   };
 }
 
+function moneyToNumber(
+  money: { units?: string | number; nanos?: number } | undefined,
+): number | null {
+  if (!money) return null;
+  const units = Number(money.units ?? 0);
+  const nanos = Number(money.nanos ?? 0);
+  if (!Number.isFinite(units) || !Number.isFinite(nanos)) return null;
+  const value = units + nanos / 1_000_000_000;
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
 function toPoolItem(raw: GooglePlace): PlacePoolItem {
   const openingHours = raw.regularOpeningHours?.weekdayDescriptions;
   const location: LocationPoint | null =
@@ -216,6 +272,18 @@ function toPoolItem(raw: GooglePlace): PlacePoolItem {
     Number.isFinite(raw.location.latitude) &&
     Number.isFinite(raw.location.longitude)
       ? { lat: raw.location.latitude, lng: raw.location.longitude }
+      : null;
+  const priceMin = moneyToNumber(raw.priceRange?.startPrice);
+  const priceMax = moneyToNumber(raw.priceRange?.endPrice);
+  const priceCurrency =
+    raw.priceRange?.startPrice?.currencyCode ?? raw.priceRange?.endPrice?.currencyCode;
+  const priceRange =
+    priceMin !== null || priceMax !== null || priceCurrency
+      ? {
+          ...(priceMin !== null ? { min: priceMin } : {}),
+          ...(priceMax !== null ? { max: priceMax } : {}),
+          ...(priceCurrency ? { currency: priceCurrency } : {}),
+        }
       : null;
 
   return {
@@ -232,6 +300,8 @@ function toPoolItem(raw: GooglePlace): PlacePoolItem {
     businessStatus: raw.businessStatus ?? null,
     location: location ?? undefined,
     openingHours: openingHours?.length ? openingHours : undefined,
+    priceLevel: raw.priceLevel ?? null,
+    priceRange,
   };
 }
 
@@ -251,6 +321,13 @@ export function sortByVisits(items: PlacePoolItem[]): PlacePoolItem[] {
 }
 
 export function usableForKind(item: PlacePoolItem, kind: PlaceSearchKind): boolean {
+  if (kind === "food") {
+    return isFoodCandidate({
+      name: item.name,
+      types: item.types,
+      primaryType: item.primaryType,
+    });
+  }
   const classified = classifyPlace(item.types, item.primaryType);
   if (kind === "tourist") return classified === "tourist";
   return classified !== "skip";
@@ -263,6 +340,9 @@ function coalesceKey(input: SearchInput): string {
     query: input.textQuery,
     pageToken: input.pageToken ?? null,
     region: input.regionCode ?? null,
+    fieldMask: input.fieldMask ?? null,
+    includedType: input.includedType ?? null,
+    strictTypeFiltering: Boolean(input.strictTypeFiltering),
   });
 }
 

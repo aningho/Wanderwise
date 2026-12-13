@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   DENIED_FIELD_FIELDS,
+  FOOD_PLACES_FIELD_MASK,
+  foodFieldMask,
   hasDeniedFields,
   PLACES_FIELD_MASK,
   PlacesError,
@@ -77,6 +79,33 @@ describe("Google Places client", () => {
     }
     expect(PLACES_FIELD_MASK).toContain("places.userRatingCount");
     expect(PLACES_FIELD_MASK).toContain("nextPageToken");
+  });
+
+  it("allows price fields for food only and keeps Atmosphere off by default", () => {
+    expect(hasDeniedFields(FOOD_PLACES_FIELD_MASK)).toEqual(["priceLevel", "priceRange"]);
+    expect(
+      hasDeniedFields(FOOD_PLACES_FIELD_MASK, { allowPriceFields: true }),
+    ).toEqual([]);
+    expect(hasDeniedFields("places.servesVegetarianFood")).toEqual([
+      "servesVegetarianFood",
+    ]);
+    expect(
+      hasDeniedFields("places.servesVegetarianFood", {
+        allowPriceFields: true,
+        allowAtmosphere: true,
+      }),
+    ).toEqual([]);
+    const atmosphereMask = foodFieldMask(true);
+    expect(atmosphereMask).toContain("places.servesVegetarianFood");
+    expect(
+      hasDeniedFields(atmosphereMask, {
+        allowPriceFields: true,
+        allowAtmosphere: true,
+      }),
+    ).toEqual([]);
+    expect(hasDeniedFields(atmosphereMask, { allowPriceFields: true })).toContain(
+      "servesVegetarianFood",
+    );
   });
 
   it("sends pageSize 20, the key header and the field mask", async () => {

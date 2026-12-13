@@ -6,12 +6,11 @@ import {
   runCombinedEnrichment,
   type EnrichmentResearch,
   type EnrichmentResult,
-  type FoodPlaceHint,
 } from "@/lib/ai/enrichment";
 import { ITINERARY_PROMPT, TEXT_REPAIR_PROMPT } from "@/lib/ai/prompts/itinerary";
 import { researchForPlan } from "@/lib/ai/research";
 import type { ResearchResult } from "@/lib/search/tavily";
-import { averageMealPrice, selectBudgetOptions, selectedHotelPrice, selectedTransportFare, type OptionSelection } from "@/lib/budget/select";
+import { foodPriceStats, selectBudgetOptions, selectedHotelPrice, selectedTransportFare, type OptionSelection } from "@/lib/budget/select";
 import {
   computeBudget,
   computationToBudget,
@@ -49,6 +48,11 @@ import {
   publicBackups,
 } from "@/lib/places/plan-places";
 import { ARRIVAL_DEPARTURE_CAPACITY, capacityForDay } from "@/lib/places/request-plan";
+import { searchFoodPlaces } from "@/lib/places/food";
+import { placesConfig } from "@/lib/places/env";
+import { resolveDestinationCountry, type CountryResolution } from "@/lib/geo/countries";
+import { mealEstimateInr } from "@/lib/food/cost-index";
+import type { FoodSearchResult } from "@/lib/food/types";
 import { generateTripShape } from "@/lib/places/shape";
 import type { PlannedDay, PlacePoolItem, TripShape } from "@/lib/places/types";
 import { normalizePlanContent } from "@/lib/planNormalize";
@@ -104,7 +108,8 @@ export type PlanMeta = {
   llmReason: string | null;
   model: string | null;
   cached: boolean;
-  calls: { gemini: number; tavily: number; places: number };
+  calls: { gemini: number; tavily: number; places: number; placesFood?: number };
+  currency?: { code: string; source: "live" | "static" | null; asOf: string | null } | null;
   cache: { itinerary: boolean; enrichment: boolean };
   sections: {
     stay: PlanSectionStatus;
@@ -259,39 +264,11 @@ function destinationName(
   return destination?.name ?? tripRequest.to ?? "Your destination";
 }
 
-/** Real Places food names, used to ground the one food section. */
-function foodHintsFromPool(pool: PlacePoolItem[]): FoodPlaceHint[] {
-  const seen = new Set<string>();
-  const hints: FoodPlaceHint[] = [];
-  for (const place of pool) {
-    const types = [place.primaryType, ...place.types].filter(
-      (type): type is string => typeof type === "string",
-    );
-    const looksLikeFood = types.some((type) =>
-      /restaurant|cafe|bakery|meal|food|deli|bistro|bar|pub|sweet_shop|ice_cream/i.test(type),
-    );
-    if (!looksLikeFood && !/restaurant|cafe|dhaba|bakery|sweet|bistro|kitchen|eatery/i.test(place.name)) {
-      continue;
-    }
-    const key = place.name.trim().toLowerCase();
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    hints.push({
-      name: place.name,
-      placeId: place.placeId,
-      area: place.address || null,
-      cuisine: place.primaryType ?? null,
-    });
-    if (hints.length >= 20) break;
-  }
-  return hints;
-}
-
 function enrichmentRequestForPlan(input: {
   tripRequest: TripRequest;
   destination?: DestinationChoice;
   targets: TripTargets;
-  foodHints: FoodPlaceHint[];
+  countryResolution: CountryResolution;
 }): EnrichmentRequest | null {
   const name = destinationName(input.tripRequest, input.destination);
   if (!name || name === "Your destination") return null;
@@ -300,6 +277,9 @@ function enrichmentRequestForPlan(input: {
   return {
     destination: name,
     from: request.from,
+    country: input.countryResolution.countryName ?? undefined,
+    currency: input.countryResolution.currency ?? undefined,
+    isForeign: input.countryResolution.isForeign,
     days: input.targets.days,
     people: request.people ?? 1,
     budget: request.budget,
@@ -318,8 +298,6 @@ function enrichmentRequestForPlan(input: {
     interests: request.interests,
     budgetStyle: request.budgetStyle,
     ageRule: input.targets.ageRule,
-    foodNames: input.foodHints.map((hint) => hint.name),
-    foodPlaces: input.foodHints,
     tripTargets: {
       foodPerFullDay: input.targets.food.perFullDay,
       foodTarget: input.targets.food.target,
@@ -356,7 +334,7 @@ function sectionNote(
   if (kind === "transport") {
     return "Estimated fares for your travel mode; confirm with the operator.";
   }
-  return "Only places already chosen for this plan; no new names were added.";
+  return "Local dish stops or reused place names; no new restaurant was confirmed.";
 }
 
 function sectionSource(input: {
@@ -507,6 +485,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   // all live searches: edits must not pay for enrichment again.
   const reusablePool = input.reusePlacePool ?? [];
   const reusable = Boolean(destination && reusablePool.length >= targets.days);
+  const initialCountryResolution = resolveDestinationCountry({
+    destination: destinationName(tripRequest, destination),
+    country: destination?.country ?? null,
+  });
+  let countryResolution = initialCountryResolution;
+  let foodSearchPromise: Promise<FoodSearchResult> | null = null;
 
   // t0: Tavily starts immediately, without an await. Both the general research
   // and the three enrichment searches are started once and passed forward.
@@ -545,15 +529,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   });
   emit({ type: "budget", budget: budgetState });
 
-  // t0: the three enrichment searches also start now. They depend only on the
-  // request, so Places food names can be added to the prompt later without
-  // searching again.
   if (!reusable && destination && !signal?.aborted) {
     const seedInput = enrichmentRequestForPlan({
       tripRequest,
       destination,
       targets,
-      foodHints: [],
+      countryResolution: initialCountryResolution,
     });
     if (seedInput) {
       enrichmentResearchPromise = prepareEnrichmentResearch(seedInput);
@@ -652,13 +633,37 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     }
 
     const pool = built.pool ?? plannedDays.flatMap((day) => day.places);
-    const foodHints = foodHintsFromPool([...pool, ...built.backups]);
+    const addresses = [...pool, ...built.backups]
+      .map((place) => place.address)
+      .filter(Boolean);
+    countryResolution = resolveDestinationCountry({
+      destination: destination.name,
+      country: destination.country ?? null,
+      addresses,
+    });
     enrichmentInput = enrichmentRequestForPlan({
       tripRequest,
       destination,
       targets,
-      foodHints,
+      countryResolution,
     });
+    foodSearchPromise = searchFoodPlaces({
+      city: destination.name,
+      country: countryResolution.countryName,
+      iso2: countryResolution.iso2,
+      currency: countryResolution.currency,
+      foodDays: targets.days,
+      foodPreference: tripRequest.foodPreference,
+      dietaryRestriction: tripRequest.health?.dietaryRestrictions,
+      allergies: tripRequest.health?.allergies,
+      isForeign: countryResolution.isForeign,
+      shouldStop: () => Boolean(signal?.aborted),
+    }).catch((error) => ({
+      candidates: [],
+      requestsUsed: 0,
+      mode: placesConfig().foodMode,
+      issue: error instanceof Error ? error.message : "food search failed",
+    }));
 
     stage("places", "done");
     emit({
@@ -767,6 +772,15 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     const selection = selectBudgetOptions({ hotels, transport, request, targets: tripTargets });
     const hotel = selectedHotelPrice(hotels, selection);
     const fare = selectedTransportFare(transport, selection);
+    const stats = result
+      ? foodPriceStats(result.data.food.items)
+      : { count: 0, medianInr: null, currency: null };
+    const foundMeal = stats.count >= 3 ? stats.medianInr : null;
+    const estimate = mealEstimateInr(
+      countryResolution.iso2,
+      request.budgetStyle,
+      request.budgetStyle === "Budget-friendly",
+    );
     return computeBudget({
       request,
       targets: tripTargets,
@@ -775,7 +789,10 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
         hotelNightSource: hotel.source,
         transportFound: fare.fare,
         transportSource: fare.source,
-        mealFound: result ? averageMealPrice(result.data.food.items) : null,
+        mealFound: foundMeal,
+        mealSource: foundMeal !== null ? "food price median" : null,
+        mealEstimate: foundMeal === null ? estimate.amount : null,
+        mealEstimateSource: foundMeal === null ? `cost index (${estimate.asOf})` : null,
         hotelsMissing: !hotels.length,
         transportMissing: !transport.length,
         foodMissing: result ? result.data.food.items.length === 0 : true,
@@ -793,8 +810,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       return runCombinedEnrichment(enrichmentInput as EnrichmentRequest, {
         budget: enrichmentBudget,
         research: prepared,
-        foodNames: (enrichmentInput as EnrichmentRequest).foodNames,
-        foodPlaces: (enrichmentInput as EnrichmentRequest).foodPlaces,
+        foodSearch: foodSearchPromise ?? undefined,
       });
     })().catch((error) => {
       fallbackReasons.push(
@@ -1101,8 +1117,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
             // An exhausted budget makes this deterministic: no Gemini call.
             budget: createBudget("plan-enrichment-timeout", 0),
             research: safeResearch,
-            foodNames: enrichmentInput.foodNames,
-            foodPlaces: enrichmentInput.foodPlaces,
+            foodSearch: foodSearchPromise ?? undefined,
           })
         : null;
       if (fallbackOnly) {
@@ -1247,6 +1262,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     placePool: publicBackups(backups),
     placeSources: countPlaceSources(usedPlaces),
     placesRequestsUsed: requestsUsed,
+    placesFoodRequests: enrichment?.telemetry.placesFoodCalls ?? 0,
     placesFallback: fallback,
     routing: routingOutcome?.routing ?? undefined,
     degraded: !itineraryText,
@@ -1279,7 +1295,19 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       gemini: itineraryBudget.used + enrichmentBudget.used,
       tavily: tavilyCalls,
       places: requestsUsed,
+      placesFood: enrichment?.telemetry.placesFoodCalls ?? 0,
     },
+    currency: enrichment
+      ? {
+          code: countryResolution.currency ?? "INR",
+          source: enrichment.telemetry.currencySource,
+          asOf: enrichment.telemetry.currencyAsOf,
+        }
+      : {
+          code: countryResolution.currency ?? "INR",
+          source: null,
+          asOf: null,
+        },
     cache: {
       itinerary: textMeta.fromCache,
       enrichment: Boolean(enrichment?.telemetry.cacheHit),
@@ -1323,7 +1351,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
 
   // One structured line per plan, with the call counts and section sources.
   console.info(
-    `[plan] totalMs=${Date.now() - startedAt} gemini=${meta.calls.gemini} tavily=${meta.calls.tavily} places=${meta.calls.places} cache=${meta.cache.itinerary ? "itinerary" : ""}${meta.cache.enrichment ? "+enrichment" : ""} degraded=${meta.degraded ? "yes" : "no"} sections=${meta.sections.stay.status}/${meta.sections.transport.status}/${meta.sections.food.status} timeToFirstSectionMs=${meta.timeToFirstSectionMs ?? "n/a"} stages=${Object.entries(timings)
+    `[plan] totalMs=${Date.now() - startedAt} gemini=${meta.calls.gemini} tavily=${meta.calls.tavily} places=${meta.calls.places} placesFood=${meta.calls.placesFood ?? 0} currency=${meta.currency?.code ?? "n/a"}/${meta.currency?.source ?? "n/a"} cache=${meta.cache.itinerary ? "itinerary" : ""}${meta.cache.enrichment ? "+enrichment" : ""} degraded=${meta.degraded ? "yes" : "no"} sections=${meta.sections.stay.status}/${meta.sections.transport.status}/${meta.sections.food.status} timeToFirstSectionMs=${meta.timeToFirstSectionMs ?? "n/a"} stages=${Object.entries(timings)
       .map(([key, value]) => `${key}:${value}`)
       .join(",")} fallbacks=${fallbackReasons.slice(0, 2).join(" | ") || "none"}`,
   );

@@ -50,10 +50,7 @@ const HOUR = 60 * 60_000;
 
 export function llmConfig(): LlmConfig {
   const store = (process.env.LLM_USAGE_STORE ?? "memory").trim().toLowerCase();
-  // Bumped for preloaded enrichment: the answer may now be grounded in Places
-  // food results and the cache key includes the budget tier and age rule, so an
-  // old entry must never be served under the new rules.
-  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-13.1").trim();
+  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-13.2").trim();
 
   return {
     modelChain: llmModelChain(),

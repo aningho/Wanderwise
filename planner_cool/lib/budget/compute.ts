@@ -88,6 +88,8 @@ export type BudgetInputs = {
   /** Average found meal price per person, if any. */
   mealFound?: number | null;
   mealSource?: string | null;
+  mealEstimate?: number | null;
+  mealEstimateSource?: string | null;
   /** True when a section reported no usable data at all. */
   hotelsMissing?: boolean;
   transportMissing?: boolean;
@@ -179,18 +181,26 @@ export function computeBudget(input: {
   }
 
   // ---- Food --------------------------------------------------------------
-  const mealPerPerson =
+  const foundMeal =
     typeof enrichment.mealFound === "number" && enrichment.mealFound > 0
       ? enrichment.mealFound
-      : (perMeal.low + perMeal.high) / 2;
+      : null;
+  const estimatedMeal =
+    typeof enrichment.mealEstimate === "number" && enrichment.mealEstimate > 0
+      ? enrichment.mealEstimate
+      : null;
+  const mealPerPerson = foundMeal ?? estimatedMeal ?? (perMeal.low + perMeal.high) / 2;
+  const mealType = foundMeal !== null ? "found" : "estimate";
   const mealsPerDay = 3;
   const foodPerPerson = mealPerPerson * mealsPerDay * days;
   const foodGroup = foodPerPerson * people;
   if (!pending.has("food")) {
     notes.push(
-      typeof enrichment.mealFound === "number" && enrichment.mealFound > 0
+      foundMeal !== null
         ? "Meals use an average price found in the live search."
-        : "Meals are an estimate from the trip's budget style.",
+        : estimatedMeal !== null
+          ? "Meals use a country meal-cost estimate."
+          : "Meals are an estimate from the trip's budget style.",
     );
   }
 
@@ -220,11 +230,11 @@ export function computeBudget(input: {
     {
       category: "food",
       amount: foodGroup,
-      type: typeof enrichment.mealFound === "number" && enrichment.mealFound > 0 ? "found" : "estimate",
+      type: mealType,
       source:
-        typeof enrichment.mealFound === "number" && enrichment.mealFound > 0
+        foundMeal !== null
           ? (enrichment.mealSource ?? undefined)
-          : undefined,
+          : (enrichment.mealEstimateSource ?? undefined),
       note: `${mealsPerDay} meals a day`,
     },
     { category: "activities", amount: activityGroup, type: "estimate" },

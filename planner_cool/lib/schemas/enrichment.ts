@@ -136,8 +136,21 @@ export const foodDaySchema = z.object({
   snacks: foodPlaceSchema.nullable().optional(),
 });
 
+export const foodAiCandidateSchema = z.object({
+  name: z.string(),
+  area: optionalText,
+  cuisine: optionalText,
+  priceLocal: optionalNumber,
+  currency: optionalText,
+  priceUnit: z.string().optional(),
+  sourceIndex: z.number().int().optional(),
+  signatureDishes: optionalStringArray,
+  dietaryTags: optionalStringArray,
+});
+
 export const foodContentSchema = z.object({
   mustTry: z.array(z.string()).optional(),
+  candidates: z.array(foodAiCandidateSchema).optional(),
   days: z.array(foodDaySchema).optional(),
 });
 
@@ -172,6 +185,9 @@ export const enrichmentRequestSchema = z
   .object({
     destination: z.string().trim().min(1).max(120),
     from: z.string().trim().max(120).optional(),
+    country: z.string().trim().max(120).optional(),
+    currency: z.string().trim().length(3).optional(),
+    isForeign: z.boolean().optional(),
     days: z.number().int().min(1).max(21),
     people: z.number().int().min(1).max(30).optional(),
     budget: z.number().min(0).max(1_000_000_000).optional(),
@@ -292,6 +308,18 @@ export type CleanFoodPlace = {
   sourceName: string | null;
   sourceUrl: string | null;
   checkedAt: string | null;
+  priceLocal?: number | null;
+  priceLocalMax?: number | null;
+  priceInr?: number | null;
+  priceInrMax?: number | null;
+  currency?: string | null;
+  priceLevel?: string | null;
+  ratingCount?: number | null;
+  source?: "google_places" | "tavily" | "general";
+  placeId?: string | null;
+  rateSource?: "live" | "static" | null;
+  rateAsOf?: string | null;
+  tags?: string[];
 };
 
 export type CleanFoodDay = {
@@ -300,6 +328,21 @@ export type CleanFoodDay = {
   lunch: CleanFoodPlace | null;
   dinner: CleanFoodPlace | null;
   snacks: CleanFoodPlace | null;
+};
+
+export type CleanFoodCandidate = {
+  name: string;
+  area: string | null;
+  cuisine: string | null;
+  priceLocal: number | null;
+  currency: string | null;
+  priceUnit: "per_person" | "per_dish" | "for_two" | "unknown";
+  sourceIndex: number | null;
+  signatureDishes: string[];
+  dietaryTags: string[];
+  sourceName: string | null;
+  sourceUrl: string | null;
+  checkedAt: string | null;
 };
 
 export type HotelOption = z.infer<typeof hotelOptionSchema> & CleanHotel;

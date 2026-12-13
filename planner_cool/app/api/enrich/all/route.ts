@@ -58,7 +58,7 @@ function sectionResponse(result: EnrichmentResult) {
       checkedAt: result.fallback ? null : checkedAt,
       note:
         data.food.status === "degraded"
-          ? "Only places already chosen for this plan; no new names were added."
+          ? "Local dish stops or reused place names; no new restaurant was confirmed."
           : null,
       estimated: result.fallback,
     },

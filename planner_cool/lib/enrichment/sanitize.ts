@@ -1,8 +1,11 @@
 import type {
+  CleanFoodCandidate,
   FoodDay,
   HotelOption,
   TransportOption,
 } from "@/lib/schemas/enrichment";
+import type { ResearchResult } from "@/lib/search/tavily";
+import { todayISO } from "@/lib/dates";
 
 /** Re-exported so callers can name the AI-facing shapes in signatures. */
 export type { FoodDay, HotelOption, TransportOption };
@@ -86,6 +89,18 @@ export type CleanFoodPlace = {
   sourceName: string | null;
   sourceUrl: string | null;
   checkedAt: string | null;
+  priceLocal?: number | null;
+  priceLocalMax?: number | null;
+  priceInr?: number | null;
+  priceInrMax?: number | null;
+  currency?: string | null;
+  priceLevel?: string | null;
+  ratingCount?: number | null;
+  source?: "google_places" | "tavily" | "general";
+  placeId?: string | null;
+  rateSource?: "live" | "static" | null;
+  rateAsOf?: string | null;
+  tags?: string[];
 };
 
 export type CleanFoodDay = {
@@ -106,7 +121,10 @@ export type SectionOutcome<T> = {
 export type SanitizedEnrichment = {
   hotels: SectionOutcome<CleanHotel>;
   transport: SectionOutcome<CleanTransport>;
-  food: SectionOutcome<CleanFoodDay> & { mustTry: string[] };
+  food: SectionOutcome<CleanFoodDay> & {
+    mustTry: string[];
+    candidates: CleanFoodCandidate[];
+  };
   /** True when at least one section produced something usable. */
   usable: boolean;
 };
@@ -291,19 +309,116 @@ function sanitizeTransport(raw: unknown): SectionOutcome<CleanTransport> {
   });
 }
 
-function sanitizeFood(raw: unknown): SectionOutcome<CleanFoodDay> & { mustTry: string[] } {
-  const list = looseItems(raw, ["days", "food", "items"]);
-  const container = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const mustTry = stringArray(container.mustTry)
-    .map((dish) => dish.trim())
-    .filter(Boolean)
-    .slice(0, 5);
+function normaliseFoodUnit(value: unknown): CleanFoodCandidate["priceUnit"] {
+  const text = String(value ?? "").trim().toLowerCase().replace(/_/g, " ");
+  if (text === "per person" || text === "per-person" || text === "person") return "per_person";
+  if (text === "per dish" || text === "per-dish" || text === "dish") return "per_dish";
+  if (text === "for two" || text === "for 2" || text === "two") return "for_two";
+  return "unknown";
+}
 
-  if (!list) {
-    return { status: "failed", items: [], issues: ["no food object"], mustTry };
+function validCurrency(value: unknown): string | null {
+  const code = String(value ?? "").trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(code) ? code : null;
+}
+
+function normaliseLocalText(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function nameAppearsInSnippet(name: string, text: string): boolean {
+  const normalizedName = normaliseLocalText(name);
+  const normalizedText = normaliseLocalText(text);
+  if (!normalizedName || !normalizedText) return false;
+  if (normalizedText.includes(normalizedName)) return true;
+  const tokens = normalizedName.split(" ").filter((token) => token.length > 2);
+  if (!tokens.length) return false;
+  const hits = tokens.filter((token) => normalizedText.includes(token)).length;
+  return hits / tokens.length >= 0.6;
+}
+
+function sanitizeFoodCandidates(
+  raw: unknown,
+  research?: ResearchResult | null,
+): { candidates: CleanFoodCandidate[]; issues: string[]; total: number } {
+  if (!Array.isArray(raw)) return { candidates: [], issues: [], total: 0 };
+  const sources = research?.results.slice(0, 6) ?? [];
+  const seen = new Set<string>();
+  const candidates: CleanFoodCandidate[] = [];
+  let dropped = 0;
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") {
+      dropped += 1;
+      continue;
+    }
+    const row = entry as Record<string, unknown>;
+    const name = String(row.name ?? "").trim();
+    const sourceIndex = typeof row.sourceIndex === "number" ? Math.round(row.sourceIndex) : -1;
+    const source = sources[sourceIndex];
+    if (!name || !source) {
+      dropped += 1;
+      continue;
+    }
+    if (!nameAppearsInSnippet(name, `${source.title}\n${source.content}`)) {
+      dropped += 1;
+      continue;
+    }
+    const key = normaliseLocalText(name);
+    if (!key || seen.has(key)) {
+      dropped += 1;
+      continue;
+    }
+    seen.add(key);
+
+    let priceLocal =
+      typeof row.priceLocal === "number" &&
+      Number.isFinite(row.priceLocal) &&
+      row.priceLocal > 0 &&
+      row.priceLocal < 1_000_000
+        ? row.priceLocal
+        : null;
+    let priceUnit = normaliseFoodUnit(row.priceUnit);
+    const currency = validCurrency(row.currency);
+    if (priceLocal !== null && priceUnit === "for_two") {
+      priceLocal = priceLocal / 2;
+      priceUnit = "per_person";
+    }
+    if (priceLocal !== null && !currency) priceLocal = null;
+
+    candidates.push({
+      name,
+      area: text(row.area),
+      cuisine: text(row.cuisine),
+      priceLocal,
+      currency,
+      priceUnit,
+      sourceIndex,
+      signatureDishes: stringArray(row.signatureDishes).slice(0, 4),
+      dietaryTags: stringArray(row.dietaryTags).slice(0, 5),
+      sourceName: source.title,
+      sourceUrl: source.url,
+      checkedAt: todayISO(),
+    });
   }
 
-  const outcome = itemsOutcome(list, (entry): CleanFoodDay | null => {
+  return {
+    candidates,
+    issues: dropped ? [`dropped ${dropped} food candidate(s)`] : [],
+    total: raw.length,
+  };
+}
+
+function sanitizeFoodDays(raw: unknown): SectionOutcome<CleanFoodDay> {
+  const list = looseItems(raw, ["days", "food", "items"]);
+  if (!list) return { status: "failed", items: [], issues: ["no food object"] };
+  return itemsOutcome(list, (entry): CleanFoodDay | null => {
     if (!entry || typeof entry !== "object") return null;
     const row = entry as Record<string, unknown>;
     if (typeof row.day !== "number") return null;
@@ -315,10 +430,44 @@ function sanitizeFood(raw: unknown): SectionOutcome<CleanFoodDay> & { mustTry: s
       snacks: cleanPlace(row.snacks),
     };
   });
+}
 
-  // A day with no meal slot at all is not useful on its own, but keep the shape
-  // so the card can still show "no places found".
-  return { ...outcome, mustTry };
+function sanitizeFood(
+  raw: unknown,
+  research?: ResearchResult | null,
+): SectionOutcome<CleanFoodDay> & {
+  mustTry: string[];
+  candidates: CleanFoodCandidate[];
+} {
+  const container = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const mustTry = stringArray(container.mustTry)
+    .map((dish) => dish.trim())
+    .filter(Boolean)
+    .slice(0, 5);
+  const extracted = sanitizeFoodCandidates(container.candidates, research);
+
+  if (extracted.candidates.length) {
+    return {
+      status: extracted.candidates.length < extracted.total ? "partial" : "ready",
+      items: [],
+      issues: extracted.issues,
+      mustTry,
+      candidates: extracted.candidates,
+    };
+  }
+
+  const legacy = sanitizeFoodDays(raw);
+  if (legacy.items.length) {
+    return { ...legacy, mustTry, candidates: [] };
+  }
+
+  return {
+    status: "failed",
+    items: [],
+    issues: ["no usable food candidates"],
+    mustTry,
+    candidates: [],
+  };
 }
 
 function cleanPlace(value: unknown): CleanFoodPlace | null {
@@ -364,17 +513,25 @@ function stringArray(value: unknown): string[] {
 }
 
 /** The whole answer, section by section. Never throws, never all-or-nothing. */
-export function sanitizeCombined(raw: unknown): SanitizedEnrichment {
+export function sanitizeCombined(
+  raw: unknown,
+  options: { foodResearch?: ResearchResult | null } = {},
+): SanitizedEnrichment {
   const object = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const hotels = sanitizeHotels(object.hotels);
   const transport = sanitizeTransport(object.transport);
-  const food = sanitizeFood(object.food);
+  const food = sanitizeFood(object.food, options.foodResearch);
 
   return {
     hotels,
     transport,
     food,
-    usable: hotels.items.length > 0 || transport.items.length > 0 || food.items.length > 0,
+    usable:
+      hotels.items.length > 0 ||
+      transport.items.length > 0 ||
+      food.items.length > 0 ||
+      food.candidates.length > 0 ||
+      food.mustTry.length > 0,
   };
 }
 
