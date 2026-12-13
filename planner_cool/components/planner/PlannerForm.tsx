@@ -27,6 +27,8 @@ import { usePlanStream } from "@/lib/client/use-plan-stream";
 import type { PlanStreamBody } from "@/lib/client/plan-stream";
 import { saveTrip } from "@/lib/trips";
 import { passportExpiryWarning } from "@/lib/dates";
+import { applyPresetToForm } from "@/lib/presets/apply";
+import { parsePresetSearchParams } from "@/lib/presets/url";
 import { hasUserInput } from "@/lib/tripInput";
 import { cn, errorMessage, stripEmpty } from "@/lib/utils";
 import type { TripRequest } from "@/lib/schemas/tripRequest";
@@ -62,7 +64,10 @@ export function PlannerForm() {
   const request = usePlannerStore((state) => state.request);
   const activeTab = usePlannerStore((state) => state.activeTab);
   const advanced = usePlannerStore((state) => state.advanced);
+  const presetName = usePlannerStore((state) => state.presetName);
   const setField = usePlannerStore((state) => state.setField);
+  const applyPreset = usePlannerStore((state) => state.applyPreset);
+  const dismissPreset = usePlannerStore((state) => state.dismissPreset);
   const setTab = usePlannerStore((state) => state.setTab);
   const setAdvanced = usePlannerStore((state) => state.setAdvanced);
   const hydrateAdvanced = usePlannerStore((state) => state.hydrateAdvanced);
@@ -88,6 +93,12 @@ export function PlannerForm() {
   useEffect(() => {
     hydrateAdvanced();
   }, [hydrateAdvanced]);
+
+  useEffect(() => {
+    const parsed = parsePresetSearchParams(window.location.search);
+    if (!parsed.pkg || !parsed.config) return;
+    applyPreset(parsed.pkg.name, applyPresetToForm(parsed.pkg, parsed.config));
+  }, [applyPreset]);
 
   useEffect(() => {
     if (planStream.state.status !== "streaming") return;
@@ -360,6 +371,26 @@ export function PlannerForm() {
             </div>
           </details>
         </div>
+
+        {presetName ? (
+          <div
+            role="status"
+            className="mt-3 flex items-start justify-between gap-2 rounded-2xl border-2 border-ink bg-sky/60 px-3 py-2 text-[11px] leading-relaxed text-ink"
+          >
+            <p>
+              Started from the <span className="font-bold">{presetName}</span> idea. Change
+              anything you like.
+            </p>
+            <button
+              type="button"
+              onClick={dismissPreset}
+              aria-label="Dismiss preset message"
+              className="shrink-0 rounded-full px-1 text-xs font-bold text-muted hover:text-ink"
+            >
+              ×
+            </button>
+          </div>
+        ) : null}
 
         {activeTab === "surprise" ? (
           <div className="mt-3 rounded-2xl border-2 border-ink bg-sky/60 p-3">

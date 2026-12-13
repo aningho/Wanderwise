@@ -47,6 +47,7 @@ export const planPlaceSchema = z.object({
   address: z.string(),
   source: placeSourceSchema,
   generic: z.boolean(),
+  tier: z.enum(["anchor", "gem"]).optional(),
 });
 
 export type PlanPlace = z.infer<typeof planPlaceSchema>;
@@ -84,6 +85,7 @@ export const itineraryItemSchema = z.object({
   minutes: z.number().optional(),
   mode: z.enum(["drive"]).optional(),
   travelSource: travelSourceSchema.optional(),
+  tier: z.enum(["anchor", "gem"]).optional(),
 });
 
 export const routingSchema = z.object({
@@ -105,6 +107,40 @@ export const dayPlanSchema = z.object({
   summary: z.string(),
   items: z.array(itineraryItemSchema),
   dayTravelMinutes: z.number().optional(),
+  city: z.string().optional(),
+});
+
+export const circuitCitySchema = z.object({
+  name: z.string(),
+  nights: z.number().int(),
+  role: z.enum(["hub", "culture", "nature", "coast", "village"]),
+  airport: z.string().nullable(),
+  countryIso2: z.string(),
+});
+
+export const circuitSchema = z.object({
+  cities: z.array(circuitCitySchema),
+  arrival: z.string(),
+  departure: z.string(),
+  openJaw: z.boolean(),
+  totalIntercityMinutes: z.number(),
+});
+
+export const homeFlightSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  fromIata: z.string().nullable(),
+  toIata: z.string().nullable(),
+  status: z.enum(["found", "na"]),
+  fareInr: z.number().nullable(),
+  link: z.string(),
+  note: z.string().nullable(),
+});
+
+export const homeFlightsSchema = z.object({
+  outbound: homeFlightSchema,
+  inbound: homeFlightSchema,
+  note: z.string().nullable(),
 });
 
 export const transportLegSchema = z.object({
@@ -222,6 +258,47 @@ export const placesFallbackSchema = z.enum(["none", "partial", "full"]);
 
 export const tripPlanContentSchema = z.object({
   destination: destinationInfoSchema,
+  circuit: circuitSchema.optional(),
+  intercityLegs: z.array(
+    z.object({
+      from: z.string(),
+      to: z.string(),
+      fromCoords: z.object({ lat: z.number(), lng: z.number() }),
+      toCoords: z.object({ lat: z.number(), lng: z.number() }),
+      distanceKm: z.number(),
+      region: z
+        .enum(["WE", "EE", "EA", "SEA", "ME", "NA", "OC", "LA", "SA", "AF"])
+        .optional(),
+      options: z.array(
+        z.object({
+          mode: z.enum(["train", "coach", "flight", "drive", "ferry"]),
+          durationMinutes: z.number(),
+          transfers: z.number().optional(),
+          operators: z.array(z.string()).optional(),
+          fare: z
+            .object({
+              minInr: z.number(),
+              maxInr: z.number(),
+              localMin: z.number().optional(),
+              localMax: z.number().optional(),
+              currency: z.string().optional(),
+            })
+            .optional(),
+          fareStatus: z.enum(["found", "estimate", "na"]),
+          source: z.enum(["transitous", "db", "estimator"]),
+          links: z.object({
+            googleMaps: z.string(),
+            rome2rio: z.string(),
+            operator: z.array(z.string()).optional(),
+            flights: z.string().optional(),
+          }),
+          checkedAt: z.string(),
+        }),
+      ),
+      chosenMode: z.enum(["train", "coach", "flight", "drive", "ferry"]),
+    }),
+  ).optional(),
+  homeFlights: homeFlightsSchema.optional(),
   assumptions: z.array(z.string()),
   facts: tripFactsSchema,
   days: z.array(dayPlanSchema),

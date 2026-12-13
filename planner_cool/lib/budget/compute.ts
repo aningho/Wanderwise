@@ -61,11 +61,28 @@ export type CategoryAmount = {
   note?: string;
 };
 
+export type BudgetExtraInput = {
+  label: string;
+  amountPerPerson: number;
+  type: "found" | "estimate" | "na";
+  note?: string;
+  source?: string;
+};
+
+export type BudgetExtraLine = {
+  label: string;
+  amount: number;
+  type: "found" | "estimate" | "na";
+  note?: string;
+  source?: string;
+};
+
 export type BudgetComputation = {
   /** What the traveller typed in. Always shown, even with no enrichment. */
   totalBudget: number | null;
   targetMode?: "per_person" | "total" | null;
   breakdown: CategoryAmount[];
+  extraLines?: BudgetExtraLine[];
   estimatedTotal: number;
   /** Positive means the estimate is over the traveller's budget. */
   overBy: number | null;
@@ -127,6 +144,7 @@ export function computeBudget(input: {
    * (never ₹0). The default is empty, so a complete budget is unchanged.
    */
   pending?: BudgetCategory[];
+  extras?: BudgetExtraInput[];
 }): BudgetComputation {
   const { request, targets } = input;
   const enrichment = input.enrichment ?? {};
@@ -252,7 +270,20 @@ export function computeBudget(input: {
       : line,
   );
 
-  const estimatedTotal = breakdown.reduce((sum, line) => sum + line.amount, 0);
+  const extraLines: BudgetExtraLine[] = (input.extras ?? []).map((extra) => ({
+    label: extra.label,
+    amount:
+      extra.type === "na" || !Number.isFinite(extra.amountPerPerson)
+        ? 0
+        : roundMoney(Math.max(0, extra.amountPerPerson) * people),
+    type: extra.type,
+    ...(extra.note ? { note: extra.note } : {}),
+    ...(extra.source ? { source: extra.source } : {}),
+  }));
+
+  const estimatedTotal =
+    breakdown.reduce((sum, line) => sum + line.amount, 0) +
+    extraLines.reduce((sum, line) => sum + line.amount, 0);
   const calculating = pending.size > 0;
 
   const target = typeof request.budget === "number" && request.budget > 0 ? request.budget : null;
@@ -273,6 +304,7 @@ export function computeBudget(input: {
     totalBudget: target,
     targetMode: target === null ? null : targetIsPerPerson ? "per_person" : "total",
     breakdown,
+    extraLines,
     estimatedTotal,
     overBy,
     remaining,
@@ -293,13 +325,22 @@ export function computationToBudget(
   people: number,
 ): Budget {
   const travellers = Math.max(1, people);
-  const lines = computation.breakdown.map((entry) => ({
-    category: CATEGORY_LABEL[entry.category],
-    perPerson: money(entry.amount / travellers),
-    groupTotal: money(entry.amount),
-    priceStatus: entry.type,
-    ...(entry.note ? { note: entry.note } : {}),
-  }));
+  const lines = [
+    ...computation.breakdown.map((entry) => ({
+      category: CATEGORY_LABEL[entry.category],
+      perPerson: money(entry.amount / travellers),
+      groupTotal: money(entry.amount),
+      priceStatus: entry.type,
+      ...(entry.note ? { note: entry.note } : {}),
+    })),
+    ...(computation.extraLines ?? []).map((entry) => ({
+      category: entry.label,
+      perPerson: money(entry.amount / travellers),
+      groupTotal: money(entry.amount),
+      priceStatus: entry.type,
+      ...(entry.note ? { note: entry.note } : {}),
+    })),
+  ];
 
   const perPersonSubtotal = lines.reduce((sum, line) => sum + line.perPerson.amount, 0);
   const groupSubtotal = lines.reduce((sum, line) => sum + line.groupTotal.amount, 0);

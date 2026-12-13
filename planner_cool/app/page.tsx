@@ -7,6 +7,7 @@ import { HomeCta } from "@/components/home/HomeCta";
 import { HowItWorks } from "@/components/home/HowItWorks";
 import { CrossingTicker } from "@/components/home/IdeasStrip";
 import { PostcardScene } from "@/components/home/PostcardScene";
+import { PackageRow } from "@/components/presets/PackageRow";
 import { Statement } from "@/components/home/Statement";
 import { CuriosityWall } from "@/components/home/CuriosityWall";
 import { APP_NAME } from "@/lib/appName";
@@ -22,6 +23,7 @@ export default function HomePage() {
     <main>
       <Hero />
       <PostcardScene />
+      <PackageRow />
       <CrossingTicker />
       <Statement />
       <StackedFeatures />

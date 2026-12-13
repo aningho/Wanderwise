@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import gsap from "gsap";
 import { Flip } from "gsap/Flip";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -27,6 +28,11 @@ import {
 } from "lucide-react";
 
 import { budgetStatusLabel, formatINR } from "@/lib/budget";
+import { formatInrAmount } from "@/lib/currency/rates";
+import { deleteDraft, listDrafts, type PackageDraft } from "@/lib/drafts";
+import { getPackage } from "@/lib/presets/packages";
+import { priceForConfig } from "@/lib/presets/pricing";
+import { presetPlannerHref } from "@/lib/presets/url";
 import { formatDate, formatDateRange } from "@/lib/dates";
 import {
   deleteTrip,
@@ -58,8 +64,11 @@ function BudgetIcon({ status }: { status: "within" | "over" | "unset" }) {
 }
 
 export function TripsPageClient() {
+  const router = useRouter();
   const { user, loading: authLoading, configured } = useAuth();
   const [trips, setTrips] = useState<SavedTrip[]>([]);
+  const [drafts, setDrafts] = useState<PackageDraft[]>([]);
+  const [draftDeleteTarget, setDraftDeleteTarget] = useState<PackageDraft | null>(null);
   const [loading, setLoading] = useState(true);
   // `loaded` is the difference between "we have never fetched" and "we fetched
   // and there are no trips". Only the second one may show the empty state.
@@ -145,6 +154,16 @@ export function TripsPageClient() {
           setError(errorMessage(caught));
           setLoading(false);
           setLoaded(true);
+        });
+
+      listDrafts()
+        .then((next) => {
+          if (!active) return;
+          setDrafts(next);
+        })
+        .catch(() => {
+          if (!active) return;
+          setDrafts([]);
         });
     };
 
@@ -233,6 +252,31 @@ export function TripsPageClient() {
       // refetch may have changed other cards in the meantime.
       captureFlip();
       setTrips((current) => restoreTripLocally(current, target, index));
+      setError(errorMessage(caught));
+    }
+  }
+
+  function continueDraft(draft: PackageDraft) {
+    const pkg = getPackage(draft.presetId);
+    if (!pkg) {
+      setError("This saved idea's package is no longer available.");
+      return;
+    }
+    router.push(presetPlannerHref(pkg, draft.config));
+  }
+
+  async function confirmDeleteDraft() {
+    if (!draftDeleteTarget) return;
+    const target = draftDeleteTarget;
+    setDrafts((current) => current.filter((draft) => draft.id !== target.id));
+    setDraftDeleteTarget(null);
+    setError("");
+    setNotice("");
+    try {
+      await deleteDraft(target.id);
+      setNotice("Saved idea deleted.");
+    } catch (caught) {
+      setDrafts((current) => [target, ...current]);
       setError(errorMessage(caught));
     }
   }
@@ -352,6 +396,63 @@ export function TripsPageClient() {
         </p>
       ) : null}
 
+      {drafts.length ? (
+        <section aria-labelledby="saved-ideas" className="mb-6">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="eyebrow">Package ideas</p>
+              <h2 id="saved-ideas" className="display mt-1 text-2xl leading-none text-ink">
+                Saved ideas
+              </h2>
+            </div>
+            <p className="text-[10px] text-muted">Indicative totals, not bookings.</p>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {drafts.map((draft) => {
+              const pkg = getPackage(draft.presetId);
+              const priced = pkg ? priceForConfig(pkg, draft.config) : null;
+              return (
+                <article key={draft.id} className="glass p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-wide text-accent">
+                    {pkg?.scope === "domestic" ? "In India" : "Abroad"} · Indicative
+                  </p>
+                  <h3 className="display mt-1 truncate text-xl leading-none text-ink">
+                    {draft.title}
+                  </h3>
+                  <p className="mt-1 text-[11px] text-muted">
+                    {draft.config.days} days · {draft.config.travellers} traveller
+                    {draft.config.travellers === 1 ? "" : "s"} ·{" "}
+                    <span className="capitalize">{draft.config.style}</span>
+                    {draft.config.month ? ` · ${draft.config.month}` : ""}
+                  </p>
+                  <p className="mt-2 text-sm font-bold text-ink">
+                    {priced ? `${formatInrAmount(priced.total)} total` : "Total unavailable"}
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => continueDraft(draft)}
+                      className="btn-primary px-3 py-2 text-[11px]"
+                    >
+                      Continue
+                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftDeleteTarget(draft)}
+                      className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-semibold text-muted transition hover:bg-accent-soft hover:text-ink"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      Delete
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+
       {loading && !loaded ? (
         <div className="grid gap-3 md:grid-cols-2" aria-label="Loading saved trips">
           {[0, 1, 2, 3].map((item) => (
@@ -363,7 +464,7 @@ export function TripsPageClient() {
             </div>
           ))}
         </div>
-      ) : shouldShowEmptyState(loaded, trips) ? (
+      ) : shouldShowEmptyState(loaded, trips) && drafts.length === 0 ? (
         <div className="glass relative overflow-hidden p-10 text-center">
           <div className="pointer-events-none absolute -left-8 bottom-2 w-32 -rotate-6 opacity-20">
             <CompassIllustration className="h-auto w-full" />
@@ -558,6 +659,27 @@ export function TripsPageClient() {
           <button type="button" onClick={() => void confirmDelete()} className="btn-primary text-xs">
             <Trash2 className="h-4 w-4" aria-hidden="true" />
             Delete trip
+          </button>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(draftDeleteTarget)}
+        onClose={() => setDraftDeleteTarget(null)}
+        title="Delete this saved idea?"
+        description="This cannot be undone."
+      >
+        <p className="text-sm leading-relaxed text-ink">
+          <span className="font-semibold">{draftDeleteTarget?.title}</span> will be removed from
+          your saved ideas.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" onClick={() => setDraftDeleteTarget(null)} className="btn-secondary text-xs">
+            Cancel
+          </button>
+          <button type="button" onClick={() => void confirmDeleteDraft()} className="btn-primary text-xs">
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Delete idea
           </button>
         </div>
       </Modal>

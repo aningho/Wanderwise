@@ -4,6 +4,7 @@ import type { FoodSearchMode } from "@/lib/food/types";
 export type PlacesConfig = {
   apiKey: string | null;
   maxRequestsPerPlan: number;
+  intlMaxRequestsPerPlan: number;
   extraRequests: number;
   dailyLimit: number;
   fallback: PlacesFallback | "ai" | "none";
@@ -42,6 +43,7 @@ export function placesConfig(): PlacesConfig {
   return {
     apiKey: process.env.GOOGLE_PLACES_API_KEY?.trim() || null,
     maxRequestsPerPlan: readInteger("PLACES_MAX_REQUESTS_PER_PLAN", 3, 0, 10),
+    intlMaxRequestsPerPlan: readInteger("INTL_PLACES_MAX_REQUESTS_PER_PLAN", 8, 0, 24),
     extraRequests: readInteger("PLACES_EXTRA_REQUESTS", 1, 0, 3),
     dailyLimit: readInteger("PLACES_DAILY_LIMIT", 30, 0, 100_000),
     fallback,

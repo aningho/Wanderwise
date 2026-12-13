@@ -5,6 +5,7 @@ import type {
   TripPlan,
   WhatIfRequest,
 } from "@/lib/schemas/plan";
+import type { ExploreRequest, ExploreResponse } from "@/lib/explore/types";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
 
 export type PlanResponse = {
@@ -75,6 +76,13 @@ export function runDiscover(
     { request, exclude: options.exclude, seed: options.seed },
     options.signal,
   );
+}
+
+export function runExplore(
+  input: ExploreRequest,
+  signal?: AbortSignal,
+): Promise<ExploreResponse> {
+  return postJson<ExploreResponse>("/api/explore", input, signal);
 }
 
 export function runPlan(

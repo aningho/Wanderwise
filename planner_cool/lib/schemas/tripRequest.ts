@@ -29,6 +29,18 @@ export const tripRequestSchema = z
     mode: z.enum(["plan", "discover", "surprise"]).optional(),
     from: optionalText(120),
     to: optionalText(120),
+    stops: z
+      .array(
+        z.object({
+          city: z.string().trim().min(1).max(120),
+          nights: z.number().int().min(1).max(21),
+        }),
+      )
+      .max(6)
+      .optional(),
+    discoveryMode: z.enum(["famous", "balanced", "gems"]).optional(),
+    allowDifferentArrivalDeparture: z.boolean().optional(),
+    bestOrder: z.boolean().optional(),
     startDate: optionalDate,
     endDate: optionalDate,
     days: z.number().int().min(1).max(21).optional(),

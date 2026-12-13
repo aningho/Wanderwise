@@ -24,6 +24,9 @@ export type CompactStop = {
   tag?: string;
   /** Driving minutes to the next stop, when known. */
   travelToNextMin?: number;
+  tier?: "anchor" | "gem";
+  rating?: number;
+  reviews?: number;
 };
 
 export type CompactDay = {
@@ -88,6 +91,9 @@ export function compactTripInput(input: {
         }),
         ...hours,
         ...(travel ? { travelToNextMin: travel } : {}),
+        ...(place.tier ? { tier: place.tier } : {}),
+        ...(place.rating !== null ? { rating: place.rating } : {}),
+        ...(place.reviewsCount !== null ? { reviews: place.reviewsCount } : {}),
       });
     }
 

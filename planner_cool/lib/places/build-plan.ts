@@ -1,6 +1,13 @@
 import { placesConfig } from "@/lib/places/env";
 import { cleanPlaces, mergeIntoPool } from "@/lib/places/clean";
 import {
+  gemCount,
+  hiddenGemQuery,
+  sortPoolForDiscovery,
+  tierForPlace,
+  type DiscoveryMode,
+} from "@/lib/places/discovery";
+import {
   extrasQueryFor,
   fillExtrasFromResults,
   resolveExtras,
@@ -38,6 +45,7 @@ export type CollectInput = {
   shape: TripShape;
   nightlifeAllowed: boolean;
   ageRule: "kids" | "seniors" | "adults";
+  discoveryMode?: DiscoveryMode;
   signal?: AbortSignal;
   /**
    * True when the client has left. Optional follow-up Places calls are skipped,
@@ -70,6 +78,7 @@ export function toPublicPlace(place: PlacePoolItem): PlanPlace {
     address: place.address,
     source: place.source,
     generic: place.generic,
+    ...(place.tier ? { tier: place.tier } : {}),
   };
 }
 
@@ -210,15 +219,17 @@ export function buildPlannedDays(
   shape: TripShape,
   pool: PlacePoolItem[],
   extras: Map<number, ResolvedExtra[]>,
+  discoveryMode: DiscoveryMode = "balanced",
 ): { days: PlannedDay[]; used: PlacePoolItem[]; backups: PlacePoolItem[] } {
   const quotas = shape.days.map((day) => ({ day: day.day, touristPlaces: Math.max(0, day.touristPlaces) }));
-  const ranked = [...pool]
-    .sort((a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER))
+  const ranked = sortPoolForDiscovery(pool, discoveryMode)
     .slice(0, quotas.reduce((sum, quota) => sum + quota.touristPlaces, 0));
 
   const leftover = ranked.slice();
   const days: PlannedDay[] = shape.days.map((day) => {
-    const places = leftover.splice(0, Math.max(0, day.touristPlaces));
+    const places = leftover
+      .splice(0, Math.max(0, day.touristPlaces))
+      .map((place) => ({ ...place, tier: tierForPlace(place, pool) }));
     return {
       day: day.day,
       availability: day.availability,
@@ -247,7 +258,35 @@ export async function collectPlaces(input: CollectInput): Promise<BuiltPlaceDays
     input.prefetched,
   );
   let requestsUsed = tourist.requestsUsed;
-  const pool = tourist.pool;
+  let pool = tourist.pool;
+  const discoveryMode = input.discoveryMode ?? "balanced";
+
+  if (
+    discoveryMode !== "famous" &&
+    want > 0 &&
+    requestsUsed < config.maxRequestsPerPlan &&
+    pool.length > 0 &&
+    !input.shouldStop?.()
+  ) {
+    const needed = Math.ceil(want * (discoveryMode === "gems" ? 0.6 : 0.35));
+    if (gemCount(pool) < needed) {
+      try {
+        const gems = await searchText({
+          textQuery: hiddenGemQuery(input.destination.name),
+          signal: input.signal,
+          kind: "tourist",
+        });
+        requestsUsed += 1;
+        pool = cleanPlaces(mergeIntoPool(pool, gems.places), {
+          want: planPlaceRequests(want, config.maxRequestsPerPlan).targetPoolSize,
+          minRating: config.minRating,
+          minReviews: config.minReviews,
+        }).places;
+      } catch {
+        assumptions.push("Google Places could not return the lesser-known places for this trip.");
+      }
+    }
+  }
 
   const extrasResolution = resolveExtras({
     days: input.shape.days.map((day) => ({ day: day.day, extras: day.extras })),
@@ -295,7 +334,12 @@ export async function collectPlaces(input: CollectInput): Promise<BuiltPlaceDays
 
   const reservedIds = new Set(resolvedExtras.usedIds);
   const touristPool = pool.filter((place) => !reservedIds.has(place.placeId));
-  const planned = buildPlannedDays(input.shape, touristPool, resolvedExtras.resolved);
+  const planned = buildPlannedDays(
+    input.shape,
+    touristPool,
+    resolvedExtras.resolved,
+    discoveryMode,
+  );
 
   const backupPool = [
     ...planned.backups,

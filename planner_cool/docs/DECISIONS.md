@@ -335,6 +335,44 @@ Full detail is in [`CR5_NOTES.md`](CR5_NOTES.md). The decisions worth knowing:
 7. Check the safety wording with a local expert if you publish this beyond a learning
    project. It is deliberately cautious, but it is not professional travel advice.
 
+## Change request: international circuits, transport and Explore
+
+Full detail is in [`INTL.md`](INTL.md). The assumptions worth knowing:
+
+- **The circuit path is additive and optional.** `circuit`, `intercityLegs`, `homeFlights`,
+  `city` and `tier` are optional plan fields, so old saved trips parse and render unchanged.
+- **Circuits reuse the existing pipeline per stop.** Each city gets one tourist Places request,
+  a deterministic day shape and the existing router. The single itinerary call receives all
+  stops. The combined hotel/food enrichment is intentionally skipped so the Gemini count stays
+  low; the deterministic plan shell still fills transport, food and budget sections.
+- **Package circuits cost no circuit call.** The package table is the first suggestion source.
+  A country without a package costs one cached structured Gemini call. The circuit response is
+  validated by geocoding every city inside the requested country and normalising nights.
+- **The optimiser is exhaustive.** Six stops is small enough for permutations. Arrival and
+  departure are always airport cities, the open-jaw penalty is configurable, and very long legs
+  get a small extra penalty. The live transit result does not trigger a second optimisation.
+- **Fares are ranges, never quotes.** The USD-per-km tables are unsourced planning
+  approximations, editable in one file, converted with the existing currency module and labelled
+  estimate. Flights have no invented price; they get a search link.
+- **Transitous is opt-in in code.** The code default is off; `.env.example` shows it on. It
+  sends a User-Agent with contact information, throttles to one request per second, caches for
+  24 hours, does not retry 4xx/429, and adds the required sources link wherever its data appears.
+- **The DB adapter is off and Germany-only.** The v6 host was unavailable during the audit, so
+  the parser is verified only against mocked responses.
+- **Explore enforces scope in code, not only in the prompt.** Wrong-scope or unknown-country
+  ideas are dropped and refilled from packages or country city lists. Prices appear only when a
+  package matches the city.
+- **The home-country definition follows the start city.** An airport match wins, otherwise
+  Open-Meteo geocoding, otherwise `HOME_COUNTRY`. Explore never blocks on an unknown start city.
+- **Default discovery behaviour preserves old domestic plans.** When no mode is explicitly set,
+  the pipeline uses the previous rank ordering and makes no hidden-gem Places request. The chips
+  set the mode explicitly.
+- **Entry notes are sourced, not hardcoded.** One Tavily query per foreign country is reduced to
+  a snippet plus source link and date. With no reliable result, the plan says to check the
+  official embassy or e-visa site.
+- **Saved ideas need one manual SQL step.** The app degrades to an empty Saved ideas section
+  when `package_drafts` does not exist.
+
 ## Change request: foreign food recommendations
 
 Full detail is in [`FOREIGN_FOOD.md`](FOREIGN_FOOD.md). The assumptions worth knowing:

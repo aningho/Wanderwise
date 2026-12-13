@@ -30,6 +30,10 @@ Never add, remove, rename or reorder a place. Never write a time, a travel durat
 distance, a coordinate, a price or an opening hour: those are filled in by the application.
 If the research is thin, keep descriptions general instead of inventing detail.
 
+Stops tagged "gem" are lesser-known picks. Explain why one is worth a visit using only the
+supplied rating, review count and place type. Never claim crowd levels, hours or prices that
+were not supplied.
+
 Return only the JSON object matching the schema.`;
 
 /**

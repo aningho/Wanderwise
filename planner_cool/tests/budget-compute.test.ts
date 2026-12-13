@@ -73,6 +73,40 @@ describe("the ₹0 bug", () => {
     expect(activities?.type).toBe("estimate");
   });
 
+  it("adds intercity and flight lines without treating NA as free", () => {
+    const targets = getTripTargets(baseRequest);
+    const base = computeBudget({ request: baseRequest, targets });
+    const withExtras = computeBudget({
+      request: baseRequest,
+      targets,
+      extras: [
+        {
+          label: "Intercity travel",
+          amountPerPerson: 1_000,
+          type: "estimate",
+          note: "Midpoint of the ranges.",
+        },
+        {
+          label: "Home flights",
+          amountPerPerson: 0,
+          type: "na",
+          note: "No fare loaded.",
+        },
+      ],
+    });
+
+    expect(withExtras.estimatedTotal).toBe(base.estimatedTotal + 2_000);
+    expect(withExtras.extraLines).toHaveLength(2);
+    expect(withExtras.extraLines?.[0]?.amount).toBe(2_000);
+    expect(withExtras.extraLines?.[1]?.type).toBe("na");
+
+    const budget = computationToBudget(withExtras, "Balanced", 2);
+    expect(budget.lines).toHaveLength(7);
+    const flights = budget.lines.find((line) => line.category === "Home flights");
+    expect(flights?.groupTotal.amount).toBe(0);
+    expect(flights?.priceStatus).toBe("na");
+  });
+
   it("computes over/remaining against the traveller's own target", () => {
     const targets = getTripTargets(baseRequest);
     const computation = computeBudget({

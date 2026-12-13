@@ -125,6 +125,27 @@ export function Footer() {
             <Heart className="h-3 w-3 text-coral" aria-hidden="true" />
           </p>
         </div>
+        <p className="mt-3 text-[10px] leading-relaxed text-paper/60">
+          City search uses{" "}
+          <a
+            href="https://open-meteo.com/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-1 underline-offset-2 hover:text-sun"
+          >
+            Open-Meteo
+          </a>{" "}
+          and{" "}
+          <a
+            href="https://www.geonames.org/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-1 underline-offset-2 hover:text-sun"
+          >
+            GeoNames
+          </a>{" "}
+          (CC BY 4.0).
+        </p>
       </div>
     </footer>
   );

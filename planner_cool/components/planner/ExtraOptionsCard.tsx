@@ -4,9 +4,17 @@ import { Settings2, Sparkles } from "lucide-react";
 
 import { usePlannerStore } from "@/store/planner";
 import { SectionCard, TextArea, ToggleRow } from "@/components/ui/FormControls";
+import { Chip } from "@/components/wander";
+
+const DISCOVERY_OPTIONS = [
+  { value: "famous", label: "Famous only" },
+  { value: "balanced", label: "Balanced" },
+  { value: "gems", label: "Hidden gems" },
+] as const;
 
 export function UniqueTripBox({ standalone = false }: { standalone?: boolean }) {
   const uniqueTrip = usePlannerStore((state) => state.request.uniqueTrip);
+  const discoveryMode = usePlannerStore((state) => state.request.discoveryMode);
   const setField = usePlannerStore((state) => state.setField);
 
   return (
@@ -40,13 +48,28 @@ export function UniqueTripBox({ standalone = false }: { standalone?: boolean }) 
         grow={standalone}
         counterPosition={standalone ? "bottom" : "top"}
       />
+      <div className="mt-3">
+        <p className="field-label">How famous should it be?</p>
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {DISCOVERY_OPTIONS.map((option) => (
+            <Chip
+              key={option.value}
+              label={option.label}
+              selected={(discoveryMode ?? "balanced") === option.value}
+              onClick={() => setField("discoveryMode", option.value)}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
 
 export function ExtraOptionsCard() {
-  const extras = usePlannerStore((state) => state.request.extras);
+  const request = usePlannerStore((state) => state.request);
+  const extras = request.extras;
   const setExtras = usePlannerStore((state) => state.setExtras);
+  const setField = usePlannerStore((state) => state.setField);
 
   const current = extras ?? {};
 
@@ -93,6 +116,18 @@ export function ExtraOptionsCard() {
           description="Lean on free sights, local transport and cheap eats."
           checked={Boolean(current.budgetTipsOnly)}
           onChange={(checked) => setExtras({ budgetTipsOnly: checked })}
+        />
+        <ToggleRow
+          label="Allow different arrival and departure city"
+          description="Open-jaw flights can make a multi-city route cheaper."
+          checked={request.allowDifferentArrivalDeparture !== false}
+          onChange={(checked) => setField("allowDifferentArrivalDeparture", checked)}
+        />
+        <ToggleRow
+          label="Best order for the stops"
+          description="Turn off to keep the stop order exactly as you entered it."
+          checked={request.bestOrder !== false}
+          onChange={(checked) => setField("bestOrder", checked)}
         />
       </div>
 

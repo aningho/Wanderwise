@@ -424,7 +424,8 @@ export async function callLLM<S extends z.ZodType, T = z.output<S>>(
 
 function cacheTtlFor(task: LlmTask, config: LlmConfig): number {
   if (task === "enrichment") return config.cacheTtlMs.enrichment;
-  if (task === "shape") return config.cacheTtlMs.structure;
+  if (task === "shape" || task === "circuit") return config.cacheTtlMs.structure;
+  if (task === "explore") return config.cacheTtlMs.explore;
   return config.cacheTtlMs.itinerary;
 }
 

@@ -42,6 +42,7 @@ export type LlmConfig = {
     itinerary: number;
     enrichment: number;
     structure: number;
+    explore: number;
   };
   temperature: number;
 };
@@ -50,7 +51,7 @@ const HOUR = 60 * 60_000;
 
 export function llmConfig(): LlmConfig {
   const store = (process.env.LLM_USAGE_STORE ?? "memory").trim().toLowerCase();
-  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-13.2").trim();
+  const promptVersion = (process.env.PROMPT_VERSION ?? "2026-12-13.3").trim();
 
   return {
     modelChain: llmModelChain(),
@@ -74,6 +75,7 @@ export function llmConfig(): LlmConfig {
       itinerary: readInteger("LLM_CACHE_TTL_ITINERARY_HOURS", 7 * 24, 0, 24 * 30) * HOUR,
       enrichment: readInteger("LLM_CACHE_TTL_ENRICHMENT_HOURS", 48, 0, 24 * 7) * HOUR,
       structure: readInteger("LLM_CACHE_TTL_STRUCTURE_HOURS", 30 * 24, 0, 24 * 90) * HOUR,
+      explore: readInteger("LLM_CACHE_TTL_EXPLORE_HOURS", 24, 0, 24 * 30) * HOUR,
     },
     temperature: readNumber("LLM_TEMPERATURE", 0.35, 0, 1),
   };
@@ -89,7 +91,9 @@ export const LLM_TASKS = [
   "itinerary-day",
   "shape",
   "enrichment",
+  "circuit",
   "discover",
+  "explore",
   "safety",
   "whatif",
   "places-fallback",

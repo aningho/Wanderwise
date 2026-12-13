@@ -18,7 +18,11 @@ type PlannerState = {
   request: TripRequest;
   activeTab: PlannerTab;
   advanced: boolean;
+  presetName: string;
   setField: <K extends keyof TripRequest>(key: K, value: TripRequest[K]) => void;
+  applyRequest: (patch: Partial<TripRequest>) => void;
+  applyPreset: (name: string, patch: Partial<TripRequest>) => void;
+  dismissPreset: () => void;
   setHealth: (patch: Partial<NonNullable<TripRequest["health"]>>) => void;
   setDocuments: (patch: Partial<NonNullable<TripRequest["documents"]>>) => void;
   setExtras: (patch: Partial<NonNullable<TripRequest["extras"]>>) => void;
@@ -50,11 +54,25 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
   request: initialRequest(),
   activeTab: "plan",
   advanced: true,
+  presetName: "",
 
   setField: (key, value) =>
     set((state) => ({
       request: { ...state.request, [key]: value },
     })),
+
+  applyRequest: (patch) =>
+    set((state) => ({
+      request: { ...state.request, ...patch },
+    })),
+
+  applyPreset: (name, patch) =>
+    set((state) => ({
+      request: { ...state.request, ...patch },
+      presetName: name,
+    })),
+
+  dismissPreset: () => set({ presetName: "" }),
 
   setHealth: (patch) =>
     set((state) => ({
@@ -143,5 +161,6 @@ export const usePlannerStore = create<PlannerState>()((set, get) => ({
     set({
       request: initialRequest(),
       activeTab: "plan",
+      presetName: "",
     }),
 }));

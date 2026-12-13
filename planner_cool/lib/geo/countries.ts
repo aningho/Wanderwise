@@ -1,10 +1,23 @@
 import { homeCountry } from "@/lib/config/home";
 
+export type RegionCode =
+  | "WE"
+  | "EE"
+  | "EA"
+  | "SEA"
+  | "ME"
+  | "NA"
+  | "OC"
+  | "LA"
+  | "SA"
+  | "AF";
+
 export type CountryRecord = {
   iso2: string;
   name: string;
   currency: string;
   symbol: string;
+  region: RegionCode;
   aliases?: string[];
   cities?: string[];
 };
@@ -20,7 +33,7 @@ export type CountryResolution = {
   isForeign: boolean;
 };
 
-export const COUNTRIES: CountryRecord[] = [
+const COUNTRY_BASE: Omit<CountryRecord, "region">[] = [
   { iso2: "IN", name: "India", currency: "INR", symbol: "₹", cities: ["Mumbai", "Delhi", "New Delhi", "Jaipur", "Goa", "Udaipur", "Agra", "Varanasi", "Kerala", "Kochi", "Bengaluru", "Bangalore", "Chennai", "Kolkata", "Hyderabad", "Pune", "Leh", "Manali", "Shimla", "Rishikesh", "Darjeeling", "Amritsar", "Jodhpur", "Pushkar", "Mysore", "Hampi", "Andaman"] },
   { iso2: "SG", name: "Singapore", currency: "SGD", symbol: "S$", aliases: ["Republic of Singapore"], cities: ["Singapore", "Sentosa"] },
   { iso2: "TH", name: "Thailand", currency: "THB", symbol: "฿", aliases: ["Siam"], cities: ["Bangkok", "Chiang Mai", "Phuket", "Krabi", "Koh Samui", "Pattaya", "Ayutthaya"] },
@@ -112,6 +125,109 @@ export const COUNTRIES: CountryRecord[] = [
   { iso2: "ME", name: "Montenegro", currency: "EUR", symbol: "€", cities: ["Podgorica", "Kotor", "Budva"] },
   { iso2: "MD", name: "Moldova", currency: "MDL", symbol: "L", cities: ["Chisinau"] },
 ];
+
+const REGION_BY_ISO2: Record<string, RegionCode> = {
+  IN: "SA",
+  SG: "SEA",
+  TH: "SEA",
+  AE: "ME",
+  MY: "SEA",
+  ID: "SEA",
+  LK: "SA",
+  NP: "SA",
+  MV: "SA",
+  JP: "EA",
+  FR: "WE",
+  GB: "WE",
+  US: "NA",
+  VN: "SEA",
+  KR: "EA",
+  AU: "OC",
+  DE: "WE",
+  ES: "WE",
+  IT: "WE",
+  NL: "WE",
+  CH: "WE",
+  TR: "ME",
+  QA: "ME",
+  SA: "ME",
+  OM: "ME",
+  BH: "ME",
+  KW: "ME",
+  BT: "SA",
+  BD: "SA",
+  MM: "SEA",
+  KH: "SEA",
+  PH: "SEA",
+  TW: "EA",
+  HK: "EA",
+  NZ: "OC",
+  CA: "NA",
+  IE: "WE",
+  PT: "WE",
+  GR: "WE",
+  EG: "AF",
+  ZA: "AF",
+  KE: "AF",
+  MU: "AF",
+  SC: "AF",
+  BR: "LA",
+  MX: "LA",
+  AR: "LA",
+  PE: "LA",
+  CL: "LA",
+  CO: "LA",
+  NO: "WE",
+  SE: "WE",
+  DK: "WE",
+  FI: "WE",
+  PL: "EE",
+  CZ: "EE",
+  HU: "EE",
+  AT: "WE",
+  BE: "WE",
+  IL: "ME",
+  JO: "ME",
+  MA: "AF",
+  TN: "AF",
+  FJ: "OC",
+  BN: "SEA",
+  KZ: "EE",
+  UZ: "EE",
+  GE: "ME",
+  AM: "ME",
+  AZ: "ME",
+  RU: "EE",
+  UA: "EE",
+  RO: "EE",
+  BG: "EE",
+  HR: "EE",
+  SI: "EE",
+  SK: "EE",
+  EE: "EE",
+  LV: "EE",
+  LT: "EE",
+  IS: "WE",
+  LU: "WE",
+  MT: "WE",
+  CY: "WE",
+  AL: "EE",
+  RS: "EE",
+  BA: "EE",
+  MK: "EE",
+  ME: "EE",
+  MD: "EE",
+};
+
+export const COUNTRIES: CountryRecord[] = COUNTRY_BASE.map((country) => ({
+  ...country,
+  region: REGION_BY_ISO2[country.iso2] ?? "WE",
+}));
+
+export function regionForCountry(iso2: string | null | undefined): RegionCode {
+  if (!iso2) return "WE";
+  return REGION_BY_ISO2[iso2.trim().toUpperCase()] ?? "WE";
+}
 
 const BY_ISO2 = new Map(COUNTRIES.map((country) => [country.iso2, country]));
 

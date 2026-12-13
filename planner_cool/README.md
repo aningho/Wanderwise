@@ -326,6 +326,59 @@ or local place entry. Details and assumptions are in [`docs/CR5_NOTES.md`](docs/
 
 ---
 
+## International circuits, packages and Explore
+
+A **country** in the To field (or two or more stops) builds a multi-city circuit. A saved
+package circuit costs **0 circuit calls**; another country costs **one** structured Gemini call,
+validated and cached across users. The itinerary is still one text call. Intercity options come
+from the deterministic estimator and, when enabled, Transitous live schedules. Explore uses one
+Gemini call per uncached query, **0 Google Places** calls and **0 Tavily** calls.
+
+### Manual setup
+
+1. **Airports data.** Run `npx tsx scripts/build-airports.ts` once. It downloads the public
+   OurAirports CSV and writes `lib/geo/airports.json` (server-only). Commit the output if it
+   changed.
+2. **Saved package ideas.** Run [`supabase/package_drafts.sql`](supabase/package_drafts.sql)
+   once in the Supabase SQL Editor. Without it, My Trips simply shows no Saved ideas.
+3. **Transport coverage.** Run `npx tsx scripts/probe-transport.ts` once and read
+   [`docs/TRANSPORT_COVERAGE.md`](docs/TRANSPORT_COVERAGE.md). It records only what was observed.
+4. **Transitous policy.** Keep WanderWise non-commercial while Transitous is enabled, keep a
+   contact email on the About page, and set `TRANSIT_USER_AGENT` with that contact. Transitous is
+   community-run and may stop serving a consumer at any time; `TRANSITOUS_ENABLED=false` returns
+   the app to estimator-only durations.
+5. **DB price adapter.** `TRANSPORT_DB_PRICES=true` is Germany-only, off by default and
+   best-effort. The old v6 backend has no uptime guarantee.
+
+### Env vars (all optional)
+
+```env
+HOME_COUNTRY=IN
+TRANSITOUS_ENABLED=true
+TRANSIT_USER_AGENT=WanderWise/1.0 (+https://plannercool.vercel.app)
+TRANSIT_CACHE_SECONDS=86400
+TRANSPORT_DB_PRICES=false
+INTERCITY_MAX_REQUESTS_PER_PLAN=6
+AIRPORT_MAX_KM=70
+OPEN_JAW_PENALTY_MINUTES=90
+INTL_PLACES_MAX_REQUESTS_PER_PLAN=8
+INTL_TAVILY_MAX_QUERIES_PER_PLAN=14
+LLM_CACHE_TTL_EXPLORE_HOURS=24
+```
+
+### Package data
+
+All package cards come from [`lib/presets/packages.ts`](lib/presets/packages.ts). To add one,
+append a `TravelPackage` with a unique `id`, scope, country, indicative starting budget, stops
+whose nights sum to `baseDays - 1`, three highlights, two gem themes and optional add-ons.
+Prices are **indicative defaults**, not quotes; edit them freely. The drawer's factors and
+rounding live in [`lib/presets/pricing.ts`](lib/presets/pricing.ts).
+
+Explore lives in `app/explore/page.tsx` and `/api/explore`; its scope rules and fallbacks are in
+`lib/explore/`. Intercity transport lives in `lib/transport/` and the circuit planner in
+`lib/circuit/`. See [`docs/INTL.md`](docs/INTL.md) for the audit, caps, provider notes and known
+limitations.
+
 ## Theme: sunny travel poster (light only)
 
 > **Updated redesign.** The UI now uses the warm "loud, sunny travel poster" system:

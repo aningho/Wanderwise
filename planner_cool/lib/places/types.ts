@@ -37,6 +37,7 @@ export type PlacePriceRange = {
 };
 
 export type PlacePoolItem = PlanPlace & {
+  tier?: "anchor" | "gem";
   types: string[];
   primaryType: string | null;
   businessStatus?: string | null;
@@ -70,6 +71,8 @@ export type PlannedDay = {
   availability: DayAvailability;
   places: PlacePoolItem[];
   extras: ResolvedExtra[];
+  city?: string;
+  transferMinutes?: number;
 };
 
 export type PlacesFallback = "none" | "partial" | "full";

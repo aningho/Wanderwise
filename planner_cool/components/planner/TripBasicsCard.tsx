@@ -100,13 +100,37 @@ export function TripBasicsCard() {
         <TextInput
           label="To"
           icon={MapPin}
-          placeholder="(Optional) we'll suggest!"
+          placeholder="A city or a country (optional)"
           value={request.to}
           onValueChange={(value) => setField("to", value)}
           clearable
           maxLength={120}
           className="min-w-0"
         />
+        <p className="text-[10px] leading-relaxed text-muted">
+          Tell us a country and we&apos;ll suggest the cities.
+        </p>
+        {request.stops?.length ? (
+          <div className="rounded-xl border border-ink/15 bg-paper p-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[9px] font-bold uppercase tracking-wide text-muted">Stops</p>
+              <button
+                type="button"
+                onClick={() => setField("stops", undefined)}
+                className="text-[10px] font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
+              >
+                Clear
+              </button>
+            </div>
+            <ul className="mt-1 flex flex-wrap gap-1">
+              {request.stops.map((stop, index) => (
+                <li key={`${stop.city}-${index}`} className="chip pointer-events-none text-[10px]">
+                  {stop.city} · {stop.nights}N
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">

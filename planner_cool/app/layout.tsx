@@ -4,6 +4,7 @@ import { Anton, Caveat, DM_Sans } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/components/auth/AuthProvider";
 import { LocalTripsImporter } from "@/components/auth/LocalTripsImporter";
+import { PendingDraftSaver } from "@/components/presets/PendingDraftSaver";
 import { Footer } from "@/components/layout/Footer";
 import { Navbar } from "@/components/layout/Navbar";
 import { CursorLabel } from "@/components/motion/CursorLabel";
@@ -68,6 +69,7 @@ export default function RootLayout({
             <CursorLabel />
             <Navbar />
             <LocalTripsImporter />
+            <PendingDraftSaver />
             <div className="relative z-[2]">{children}</div>
             <Footer />
           </SmoothScroll>

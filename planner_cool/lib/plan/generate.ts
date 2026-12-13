@@ -50,6 +50,7 @@ import {
 import { ARRIVAL_DEPARTURE_CAPACITY, capacityForDay } from "@/lib/places/request-plan";
 import { searchFoodPlaces } from "@/lib/places/food";
 import { placesConfig } from "@/lib/places/env";
+import { balanceDayTiers } from "@/lib/places/discovery";
 import { resolveDestinationCountry, type CountryResolution } from "@/lib/geo/countries";
 import { mealEstimateInr } from "@/lib/food/cost-index";
 import type { FoodSearchResult } from "@/lib/food/types";
@@ -65,6 +66,9 @@ import type { SectionStatus } from "@/lib/enrichment/sanitize";
 import { itineraryTextSchema, ITINERARY_MAX_OUTPUT_TOKENS, REPAIR_MAX_OUTPUT_TOKENS, textGaps, textIsUsable, type ItineraryText } from "@/lib/schemas/itinerary-text";
 import { tripPlanSchema, type DayPlan, type TripPlan, type TripPlanContent } from "@/lib/schemas/plan";
 import type { DestinationChoice, TripRequest } from "@/lib/schemas/tripRequest";
+import type { IntercityLeg } from "@/lib/transport/types";
+import { findCountry } from "@/lib/geo/countries";
+import { circuitCountryFor, generateCircuitPlan } from "@/lib/circuit/plan";
 
 /** Stage names the UI can print while a plan is being built. */
 export type PlanStageName = "places" | "routing" | "optimizing" | "writing" | "enriching";
@@ -97,6 +101,14 @@ export type PlanStreamEvent =
       status: SectionStatus;
       source: SectionSource;
     }
+  | {
+      type: "circuit";
+      cities: { name: string; nights: number; airport: string | null; role: string }[];
+      arrival: string;
+      departure: string;
+      openJaw: boolean;
+    }
+  | { type: "intercity"; legs: IntercityLeg[] }
   | { type: "itinerary"; days: DayPlan[] }
   | { type: "budget"; budget: BudgetComputation }
   | { type: "done"; plan: TripPlan; meta: PlanMeta }
@@ -108,7 +120,14 @@ export type PlanMeta = {
   llmReason: string | null;
   model: string | null;
   cached: boolean;
-  calls: { gemini: number; tavily: number; places: number; placesFood?: number };
+  calls: {
+    gemini: number;
+    tavily: number;
+    places: number;
+    placesFood?: number;
+    transitous?: number;
+    osrm?: number;
+  };
   currency?: { code: string; source: "live" | "static" | null; asOf: string | null } | null;
   cache: { itinerary: boolean; enrichment: boolean };
   sections: {
@@ -459,6 +478,21 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   const signal = input.signal;
   const tripRequest = input.tripRequest;
   const destination = input.destination;
+
+  const hasStops = (tripRequest.stops?.length ?? 0) >= 2;
+  if (hasStops || findCountry(tripRequest.to)) {
+    const country = await circuitCountryFor(tripRequest);
+    if (country && (hasStops || !destination?.country)) {
+      const circuit = await generateCircuitPlan({
+        tripRequest,
+        country,
+        emit,
+        ...(signal ? { signal } : {}),
+      });
+      if (circuit) return circuit;
+    }
+  }
+
   const targets = getTripTargets(tripRequest);
   const config = llmConfig();
   const timings: Record<string, number> = {};
@@ -569,7 +603,12 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
     for (const day of reuseShape.days) {
       day.touristPlaces = day.availability === "full" ? fullQuota : edgeQuota;
     }
-    const planned = buildPlannedDays(reuseShape, pool, new Map());
+    const planned = buildPlannedDays(
+      reuseShape,
+      pool,
+      new Map(),
+      tripRequest.discoveryMode ?? "famous",
+    );
     plannedDays = planned.days;
     shapeDays = reuseShape.days;
     backups = planned.backups;
@@ -581,6 +620,7 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       destination,
       nightlifeAllowed: targets.lateNight.allowed && nightlifeRequested(tripRequest),
       ageRule: targets.ageRule,
+      discoveryMode: tripRequest.discoveryMode ?? "famous",
       // Stops optional follow-up Places calls after a disconnect; in-flight
       // requests finish and populate the cache.
       shouldStop: () => Boolean(signal?.aborted),
@@ -890,6 +930,11 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
   stage("optimizing", "done");
   mark("routing");
 
+  plannedDays = balanceDayTiers(
+    plannedDays,
+    tripRequest.discoveryMode ?? "famous",
+  );
+
   const dates = new Map<number, string | null>();
   const travelByDay = new Map<number, { from: string; to: string; minutes: number }[]>();
   for (const day of plannedDays) {
@@ -1070,6 +1115,27 @@ export async function generatePlan(input: GeneratePlanInput): Promise<GeneratePl
       startDate: tripRequest.startDate ?? null,
     });
     content = normalizePlanContent({ ...degradedContent, sources: [] });
+  }
+
+  const tierById = new Map(
+    plannedDays.flatMap((day) =>
+      day.places
+        .filter((place) => place.tier)
+        .map((place) => [place.placeId, place.tier] as const),
+    ),
+  );
+  if (tierById.size) {
+    content = {
+      ...content,
+      days: content.days.map((day) => ({
+        ...day,
+        items: day.items.map((item) =>
+          item.placeId && tierById.has(item.placeId)
+            ? { ...item, tier: tierById.get(item.placeId) }
+            : item,
+        ),
+      })),
+    };
   }
 
   const usedPlaces = collectPlanPlaces(content);

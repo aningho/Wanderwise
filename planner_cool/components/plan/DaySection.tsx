@@ -27,6 +27,8 @@ import { estimateMinutesLabel } from "@/lib/routing/timeline";
 import type { ItineraryItem, TripPlan } from "@/lib/schemas/plan";
 import { cn } from "@/lib/utils";
 import { CostBadge, PlanSection } from "@/components/plan/PlanSection";
+import { IntercityLegBlock } from "@/components/transport/IntercityLegBlock";
+import type { TransportMode } from "@/lib/transport/types";
 
 const typeMeta: Record<
   Exclude<ItineraryItem["type"], "travel">,
@@ -89,6 +91,8 @@ function itemTags(item: ItineraryItem): string[] {
   if (item.generic) {
     tags.push("Generic suggestion");
   }
+  if (item.tier === "gem") tags.push("Lesser-known pick");
+  if (item.tier === "anchor") tags.push("Popular pick");
   return tags;
 }
 
@@ -345,6 +349,23 @@ export function DaySection({
 }) {
   const [activeDay, setActiveDay] = useState(plan.days[0]?.day ?? 1);
   const day = plan.days.find((item) => item.day === activeDay) ?? plan.days[0];
+  const previousDay = day ? plan.days.find((item) => item.day === day.day - 1) : undefined;
+  const dayLeg =
+    day?.city && previousDay?.city && previousDay.city !== day.city
+      ? plan.intercityLegs?.find(
+          (leg) => leg.from === previousDay.city && leg.to === day.city,
+        ) ?? null
+      : null;
+
+  function chooseIntercity(from: string, to: string, mode: TransportMode) {
+    if (!plan.intercityLegs) return;
+    onPlanChange({
+      ...plan,
+      intercityLegs: plan.intercityLegs.map((leg) =>
+        leg.from === from && leg.to === to ? { ...leg, chosenMode: mode } : leg,
+      ),
+    });
+  }
 
   function updateDayItems(update: (items: ItineraryItem[]) => ItineraryItem[]) {
     if (!day) return;
@@ -519,6 +540,21 @@ export function DaySection({
               aria-labelledby={`day-tab-${day.day}`}
               className="mt-4"
             >
+              {dayLeg ? (
+                <div className="mb-3">
+                  <IntercityLegBlock
+                    leg={dayLeg}
+                    value={dayLeg.chosenMode}
+                    onChange={(mode) => chooseIntercity(dayLeg.from, dayLeg.to, mode)}
+                  />
+                </div>
+              ) : null}
+              {day.city ? (
+                <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wide text-accent">
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  {day.city}
+                </p>
+              ) : null}
               <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <h3 className="text-base font-bold text-ink">{day.title}</h3>

@@ -50,6 +50,7 @@ import type { TripRequest } from "@/lib/schemas/tripRequest";
 import { readSurpriseExcludes, writeSurpriseExcludes } from "@/lib/storage";
 import { saveTrip, type SavedTrip } from "@/lib/trips";
 import { cn, errorMessage } from "@/lib/utils";
+import { CircuitOverview } from "@/components/plan/CircuitOverview";
 import { DaySection } from "@/components/plan/DaySection";
 import { BudgetSection } from "@/components/plan/BudgetSection";
 import {
@@ -579,6 +580,12 @@ export function PlanView({
           ))}
         </div>
       </header>
+
+      {plan.circuit ? (
+        <div className="mt-3">
+          <CircuitOverview plan={plan} />
+        </div>
+      ) : null}
 
       {actionError ? (
         <div
